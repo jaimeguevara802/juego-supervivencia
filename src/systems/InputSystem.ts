@@ -1,0 +1,159 @@
+import Phaser from 'phaser';
+
+export class InputSystem {
+  private scene: Phaser.Scene;
+  private keys: Record<string, Phaser.Input.Keyboard.Key | undefined> = {};
+  
+  // Virtual joystick properties
+  private joystickBase: Phaser.GameObjects.Arc | null = null;
+  private joystickThumb: Phaser.GameObjects.Arc | null = null;
+  private joystickPointer: Phaser.Input.Pointer | null = null;
+  private joystickActive: boolean = false;
+  
+  // Joystick movement vector
+  public moveVector = new Phaser.Math.Vector2(0, 0);
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.setupKeys();
+    this.setupMobileControls();
+  }
+
+  private setupKeys(): void {
+    if (this.scene.input.keyboard) {
+      this.keys = this.scene.input.keyboard.addKeys({
+        up: Phaser.Input.Keyboard.KeyCodes.W,
+        down: Phaser.Input.Keyboard.KeyCodes.S,
+        left: Phaser.Input.Keyboard.KeyCodes.A,
+        right: Phaser.Input.Keyboard.KeyCodes.D,
+        upArrow: Phaser.Input.Keyboard.KeyCodes.UP,
+        downArrow: Phaser.Input.Keyboard.KeyCodes.DOWN,
+        leftArrow: Phaser.Input.Keyboard.KeyCodes.LEFT,
+        rightArrow: Phaser.Input.Keyboard.KeyCodes.RIGHT,
+        strike: Phaser.Input.Keyboard.KeyCodes.SPACE,
+        skill: Phaser.Input.Keyboard.KeyCodes.E,
+        helper: Phaser.Input.Keyboard.KeyCodes.Q,
+        alliance: Phaser.Input.Keyboard.KeyCodes.F
+      }) as Record<string, Phaser.Input.Keyboard.Key>;
+    }
+  }
+
+  private setupMobileControls(): void {
+    // Only display virtual joystick if device supports touch or screen is small
+    const isTouch = this.scene.sys.game.device.input.touch;
+    const isSmallScreen = window.innerWidth < 800;
+
+    if (isTouch || isSmallScreen) {
+      const x = 100;
+      const y = this.scene.cameras.main.height - 100;
+
+      // Joystick Base ring
+      this.joystickBase = this.scene.add.circle(x, y, 60, 0x555555, 0.4);
+      this.joystickBase.setStrokeStyle(3, 0x888888);
+      this.joystickBase.setScrollFactor(0);
+      this.joystickBase.setDepth(10002);
+
+      // Joystick thumb handle
+      this.joystickThumb = this.scene.add.circle(x, y, 25, 0xcccccc, 0.7);
+      this.joystickThumb.setScrollFactor(0);
+      this.joystickThumb.setDepth(10003);
+
+      this.scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        // Check if pointer is down within the joystick area
+        const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, x, y);
+        if (dist <= 60) {
+          this.joystickActive = true;
+          this.joystickPointer = pointer;
+        }
+      });
+
+      this.scene.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+        if (this.joystickActive && this.joystickPointer === pointer) {
+          const angle = Phaser.Math.Angle.Between(x, y, pointer.x, pointer.y);
+          const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, x, y);
+          const clampedDist = Math.min(dist, 60);
+
+          const thumbX = x + Math.cos(angle) * clampedDist;
+          const thumbY = y + Math.sin(angle) * clampedDist;
+          this.joystickThumb?.setPosition(thumbX, thumbY);
+
+          // Calculate normalized move vector
+          this.moveVector.set(Math.cos(angle) * (clampedDist / 60), Math.sin(angle) * (clampedDist / 60));
+        }
+      });
+
+      this.scene.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+        if (this.joystickActive && this.joystickPointer === pointer) {
+          this.joystickActive = false;
+          this.joystickPointer = null;
+          this.joystickThumb?.setPosition(x, y);
+          this.moveVector.set(0, 0);
+        }
+      });
+    }
+  }
+
+  // Get current direction vector based on inputs
+  public getMovementVector(): Phaser.Math.Vector2 {
+    const vector = new Phaser.Math.Vector2(0, 0);
+
+    // 1. Check Keyboard controls
+    if (this.keys.left?.isDown || this.keys.leftArrow?.isDown) {
+      vector.x = -1;
+    } else if (this.keys.right?.isDown || this.keys.rightArrow?.isDown) {
+      vector.x = 1;
+    }
+
+    if (this.keys.up?.isDown || this.keys.upArrow?.isDown) {
+      vector.y = -1;
+    } else if (this.keys.down?.isDown || this.keys.downArrow?.isDown) {
+      vector.y = 1;
+    }
+
+    // Normalize keyboard vector
+    if (vector.length() > 0) {
+      vector.normalize();
+      return vector;
+    }
+
+    // 2. Return joystick vector if keyboard is not used
+    if (this.moveVector.length() > 0) {
+      return this.moveVector;
+    }
+
+    return vector;
+  }
+
+  // Action checkers: check if a key was pressed just once (justDown)
+  public isStrikeJustPressed(): boolean {
+    return Phaser.Input.Keyboard.JustDown(this.keys.strike!);
+  }
+
+  public isSkillJustPressed(): boolean {
+    return Phaser.Input.Keyboard.JustDown(this.keys.skill!);
+  }
+
+  public isHelperJustPressed(): boolean {
+    return Phaser.Input.Keyboard.JustDown(this.keys.helper!);
+  }
+
+  public isAllianceJustPressed(): boolean {
+    return Phaser.Input.Keyboard.JustDown(this.keys.alliance!);
+  }
+
+  // Resize callback to keep joystick positioned correctly
+  public handleResize(height: number): void {
+    if (this.joystickBase && this.joystickThumb) {
+      const x = 100;
+      const y = height - 100;
+      this.joystickBase.setPosition(x, y);
+      this.joystickThumb.setPosition(x, y);
+    }
+  }
+
+  public destroy(): void {
+    if (this.joystickBase) this.joystickBase.destroy();
+    if (this.joystickThumb) this.joystickThumb.destroy();
+  }
+}
+export default InputSystem;
