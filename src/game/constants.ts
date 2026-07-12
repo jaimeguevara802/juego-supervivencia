@@ -73,14 +73,13 @@ export const SKILL_CONFIG = {
   pushDamage: 10,
   pushRadius: 130,
 };
-
 export const HELPER_CONFIG = {
   name: 'Firulais',
-  damage: 8,
-  speed: 180,
+  damage: 10,
+  speed: 150,
   duration: 12000, // ms
-  attackCooldown: 800, // ms
-  cooldown: 14000, // ms
+  attackCooldown: 1200, // ms
+  cooldown: 25000, // ms
 };
 
 export const ALLIANCE_CONFIG = {

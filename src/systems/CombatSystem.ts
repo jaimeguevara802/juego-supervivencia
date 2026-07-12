@@ -4,62 +4,115 @@ import type { Bot } from '../entities/Bot';
 import { getDistance, getAngle } from '../utils/math';
 import { GAME_EVENTS } from '../game/constants';
 import { gameEvents } from '../game/events';
-
 export class CombatSystem {
   public static performPlayerAttack(
     scene: Phaser.Scene,
     player: Player,
     bots: Bot[],
     time: number
-  ): void {
-    if (!player.isAlive()) return;
-    if (!player.strikeCooldown.isReady(time)) return;
+  ): boolean {
+    if (!player.isAlive()) return false;
+    if (!player.strikeCooldown.isReady(time)) return false;
 
-    // Trigger attack swing and sound placeholders
+    // Trigger attack swing
     player.triggerAttack(time);
 
     const range = player.getAttackRange();
     
-    // Find closest alive bot
-    let closestBot: Bot | null = null;
+    // Find closest target (bot or other network player)
+    let closestTarget: any = null;
     let minDist = Infinity;
+    let targetType: 'bot' | 'player' = 'bot';
 
+    // Check bots
     bots.forEach((bot) => {
-      if (bot.active && bot.isAlive()) {
+      if (bot.active && bot.isAlive() && !bot.isAlliedWithPlayer()) {
         const dist = getDistance(player.x, player.y, bot.x, bot.y);
         if (dist <= range && dist < minDist) {
-          minDist = dist;
-          closestBot = bot;
+          if (this.hasLineOfSight(scene, player.x, player.y, bot.x, bot.y)) {
+            minDist = dist;
+            closestTarget = bot;
+            targetType = 'bot';
+          }
         }
       }
     });
 
-    if (closestBot) {
-      const target: Bot = closestBot;
-      
-      // Calculate damage and deal it
-      const damage = player.getBaseDamage();
-      target.takeDamage(damage, 'TÚ');
-
-      // Visual Slash line
-      this.drawSlashEffect(scene, player.x, player.y, target.x, target.y);
-
-      // Knockback target slightly
-      const angle = getAngle(player.x, player.y, target.x, target.y);
-      const knockbackForce = 120;
-      target.setVelocity(Math.cos(angle) * knockbackForce, Math.sin(angle) * knockbackForce);
-      scene.time.delayedCall(120, () => {
-        if (target.active && target.isAlive()) {
-          target.setVelocity(0);
+    // Check other players if in multiplayer
+    if ((scene as any).isMultiplayer) {
+      const remotePlayers = (scene as any).remotePlayers as Map<string, any>;
+      remotePlayers.forEach((rp, rpId) => {
+        if (rp.isAlive && !rp.allied) {
+          const dist = getDistance(player.x, player.y, rp.x, rp.y);
+          if (dist <= range && dist < minDist) {
+            if (this.hasLineOfSight(scene, player.x, player.y, rp.x, rp.y)) {
+              minDist = dist;
+              closestTarget = { id: rpId, sprite: rp, name: rp.nameLabel.text };
+              targetType = 'player';
+            }
+          }
         }
       });
+    }
 
-      // Log event
-      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
-        text: `Golpeaste a ${target.getBotName()} por ${damage} de daño!`,
-        type: 'combat',
-        timestamp: time
-      });
+    const damage = player.getBaseDamage();
+
+    if (closestTarget) {
+      if (targetType === 'bot') {
+        const target: Bot = closestTarget;
+        target.takeDamage(damage, 'TÚ');
+
+        // Knockback bot
+        const angle = getAngle(player.x, player.y, target.x, target.y);
+        const knockbackForce = 120;
+        target.setVelocity(Math.cos(angle) * knockbackForce, Math.sin(angle) * knockbackForce);
+        scene.time.delayedCall(120, () => {
+          if (target.active && target.isAlive()) {
+            target.setVelocity(0);
+          }
+        });
+
+        gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+          text: `Golpeaste a ${target.getBotName()} por ${damage} de daño!`,
+          type: 'combat',
+          timestamp: time
+        });
+      } else {
+        const target = closestTarget;
+        // Emit damage event to server
+        (scene as any).socket.emit('damage_player', {
+          targetId: target.id,
+          amount: damage,
+          attackerName: 'Un rival'
+        });
+
+        // Local text feedback on target
+        const dmgText = scene.add.text(target.sprite.x, target.sprite.y - 32, `-${damage}`, {
+          fontFamily: 'monospace',
+          fontSize: '12px',
+          color: '#e53935',
+          stroke: '#000',
+          strokeThickness: 3
+        }).setOrigin(0.5).setDepth(20005);
+        scene.tweens.add({
+          targets: dmgText,
+          y: target.sprite.y - 60,
+          alpha: 0,
+          duration: 800,
+          onComplete: () => dmgText.destroy()
+        });
+
+        gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+          text: `Golpeaste a ${target.name} por ${damage} de daño!`,
+          type: 'combat',
+          timestamp: time
+        });
+      }
+
+      // Visual Slash line
+      const tx = targetType === 'bot' ? closestTarget.x : closestTarget.sprite.x;
+      const ty = targetType === 'bot' ? closestTarget.y : closestTarget.sprite.y;
+      this.drawSlashEffect(scene, player.x, player.y, tx, ty);
     } else {
       // Swing in air: draw small arc in front of player
       const angle = scene.input.activePointer
@@ -70,6 +123,8 @@ export class CombatSystem {
       const targetY = player.y + Math.sin(angle) * range * 0.7;
       this.drawSlashEffect(scene, player.x, player.y, targetX, targetY);
     }
+
+    return true;
   }
 
   public static performBotAttack(
@@ -102,15 +157,17 @@ export class CombatSystem {
       });
     }
 
-    // 2. Find closest target in range
+    // 2. Find closest target in range with line of sight
     let closestTarget: Player | Bot | null = null;
     let minDist = Infinity;
 
     for (const target of potentialTargets) {
       const dist = getDistance(bot.x, bot.y, target.x, target.y);
       if (dist <= range && dist < minDist) {
-        minDist = dist;
-        closestTarget = target;
+        if (this.hasLineOfSight(scene, bot.x, bot.y, target.x, target.y)) {
+          minDist = dist;
+          closestTarget = target;
+        }
       }
     }
 
@@ -138,8 +195,37 @@ export class CombatSystem {
     }
   }
 
+  // Line of sight check using Phaser collision boundaries
+  public static hasLineOfSight(
+    scene: Phaser.Scene,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number
+  ): boolean {
+    const line = new Phaser.Geom.Line(x1, y1, x2, y2);
+    
+    // Get all obstacles static group from scene
+    const obstacles = (scene as any).obstacles as Phaser.Physics.Arcade.StaticGroup;
+    if (!obstacles) return true;
+
+    const children = obstacles.getChildren();
+    for (const child of children) {
+      const sprite = child as Phaser.Physics.Arcade.Sprite;
+      if (!sprite.active) continue;
+
+      const body = sprite.body as Phaser.Physics.Arcade.StaticBody;
+      if (body) {
+        const rect = new Phaser.Geom.Rectangle(body.x, body.y, body.width, body.height);
+        if (Phaser.Geom.Intersects.LineToRectangle(line, rect)) {
+          return false; // Obstacle blocks line of sight!
+        }
+      }
+    }
+    return true;
+  }
   // Helper sweep drawing
-  private static drawSlashEffect(scene: Phaser.Scene, x1: number, y1: number, x2: number, y2: number): void {
+  public static drawSlashEffect(scene: Phaser.Scene, x1: number, y1: number, x2: number, y2: number): void {
     const slash = scene.add.graphics();
     slash.lineStyle(3, 0xffffff, 0.95);
     

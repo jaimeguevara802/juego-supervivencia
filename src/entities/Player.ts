@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { WeaponStats, SkillType } from '../game/types';
+import type { WeaponStats, SkillType, HotbarSlot } from '../game/types';
 import { Weapon } from './Weapon';
 import { Item } from './Item';
 import { PLAYER_STATS, GAME_EVENTS, SKILL_CONFIG, ALLIANCE_CONFIG, HELPER_CONFIG } from '../game/constants';
@@ -15,6 +15,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   private activeWeapon: Weapon | null = null;
   private isDead: boolean = false;
+
+  // Hotbar system
+  private hotbar: (HotbarSlot | null)[] = [null, null, null];
+  private activeSlot: number = 0;
+  private lastPickupTime: number = 0;
+  private chosenSkill: SkillType = 'sprint';
 
   // States
   private invincibleUntil: number = 0;
@@ -270,20 +276,116 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   // Pick item
   public equipWeapon(weaponStats: WeaponStats): void {
-    // Drop current weapon to ground
-    if (this.activeWeapon) {
-      const dropType = this.activeWeapon.stats.type;
-      this.activeWeapon.destroy();
-      this.activeWeapon = null;
-
-      const sceneItems = (this.scene as any).groundItems;
-      if (sceneItems) {
-        const item = new Item(this.scene, this.x + Phaser.Math.Between(-15, 15), this.y + Phaser.Math.Between(-15, 15), dropType);
-        sceneItems.add(item);
-      }
+    // Drop current weapon/item in activeSlot to ground
+    const currentSlot = this.hotbar[this.activeSlot];
+    if (currentSlot) {
+      this.dropSlotItem(currentSlot);
     }
 
-    // Set new weapon
+    // Set new weapon in hotbar
+    this.hotbar[this.activeSlot] = { type: 'weapon', itemType: weaponStats.type, weaponStats };
+
+    // Equip the weapon sprite and update player ranges/cooldowns
+    this.setActiveWeaponSprite(weaponStats);
+
+    gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+      text: `Recogiste arma: ${weaponStats.name}`,
+      type: 'item',
+      timestamp: this.scene.time.now
+    });
+  }
+
+  public equipConsumable(itemType: 'medkit' | 'crate'): void {
+    // Drop current weapon/item in activeSlot to ground
+    const currentSlot = this.hotbar[this.activeSlot];
+    if (currentSlot) {
+      this.dropSlotItem(currentSlot);
+    }
+
+    // Set consumable in hotbar
+    this.hotbar[this.activeSlot] = { type: 'consumable', itemType };
+
+    // Hide active weapon sprite
+    if (this.activeWeapon) {
+      this.activeWeapon.destroy();
+      this.activeWeapon = null;
+    }
+
+    this.attackRange = PLAYER_STATS.attackRange; // unarmed range
+    this.strikeCooldown.setDuration(500); // default cooldown
+
+    gameEvents.emit('hotbar_changed', {
+      slots: this.hotbar,
+      activeSlot: this.activeSlot
+    });
+
+    gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+      text: `Guardaste curación en Hotbar: ${itemType === 'medkit' ? 'Botiquín' : 'Caja Escudos'}`,
+      type: 'item',
+      timestamp: this.scene.time.now
+    });
+  }
+
+  public useConsumable(time: number): void {
+    const slot = this.hotbar[this.activeSlot];
+    if (!slot || slot.type !== 'consumable') return;
+
+    if (slot.itemType === 'medkit') {
+      // Heal action
+      this.hp = Math.min(this.maxHp, this.hp + 30);
+      this.drawSparks(0x4caf50);
+      gameEvents.emit(GAME_EVENTS.PLAYER_HEALED, {
+        hp: this.hp,
+        maxHp: this.maxHp,
+        shieldCharges: this.shieldCharges,
+        healed: 30
+      });
+      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+        text: `Usaste curación. Recuperaste +30 HP.`,
+        type: 'item',
+        timestamp: time
+      });
+    } else if (slot.itemType === 'crate') {
+      // Shield restore action
+      this.shieldCharges = this.maxShieldCharges;
+      this.invincibleUntil = time + 3000;
+      this.drawSparks(0x81d4fa);
+      gameEvents.emit(GAME_EVENTS.PLAYER_HEALED, {
+        hp: this.hp,
+        maxHp: this.maxHp,
+        shieldCharges: this.shieldCharges,
+        healed: 0
+      });
+      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+        text: `Usaste caja. Escudo restaurado al máximo por 3s.`,
+        type: 'item',
+        timestamp: time
+      });
+    }
+
+    // Remove item from hotbar
+    this.hotbar[this.activeSlot] = null;
+
+    // Emit event so the Hotbar UI updates!
+    gameEvents.emit('hotbar_changed', {
+      slots: this.hotbar,
+      activeSlot: this.activeSlot
+    });
+  }
+
+  private dropSlotItem(slot: HotbarSlot): void {
+    const sceneItems = (this.scene as any).groundItems;
+    if (sceneItems) {
+      const item = new Item(this.scene, this.x + Phaser.Math.Between(-15, 15), this.y + Phaser.Math.Between(-15, 15), slot.itemType);
+      sceneItems.add(item);
+    }
+  }
+
+  private setActiveWeaponSprite(weaponStats: WeaponStats): void {
+    if (this.activeWeapon) {
+      this.activeWeapon.destroy();
+    }
+
     this.activeWeapon = new Weapon(this.scene, this.x, this.y, weaponStats);
     this.activeWeapon.setVisible(true);
     this.activeWeapon.setDepth(this.depth + 1);
@@ -294,11 +396,59 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     gameEvents.emit(GAME_EVENTS.WEAPON_EQUIPPED, {
       weapon: weaponStats
     });
+    
+    gameEvents.emit('hotbar_changed', {
+      slots: this.hotbar,
+      activeSlot: this.activeSlot
+    });
+  }
 
-    gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
-      text: `Recogiste arma: ${weaponStats.name}`,
-      type: 'item',
-      timestamp: this.scene.time.now
+  public switchSlot(slotIndex: number, time: number): void {
+    if (slotIndex < 0 || slotIndex > 2) return;
+    if (this.activeSlot === slotIndex) return;
+
+    this.activeSlot = slotIndex;
+    
+    // Destroy previous weapon sprite
+    if (this.activeWeapon) {
+      this.activeWeapon.destroy();
+      this.activeWeapon = null;
+    }
+
+    const slot = this.hotbar[this.activeSlot];
+    if (slot && slot.type === 'weapon' && slot.weaponStats) {
+      this.setActiveWeaponSprite(slot.weaponStats);
+      
+      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+        text: `Equipaste: ${slot.weaponStats.name}`,
+        type: 'item',
+        timestamp: time
+      });
+    } else if (slot && slot.type === 'consumable') {
+      this.attackRange = PLAYER_STATS.attackRange;
+      this.strikeCooldown.setDuration(500);
+      
+      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+        text: `Equipaste curación: ${slot.itemType === 'medkit' ? 'Botiquín' : 'Caja Escudos'}. Usa GOLPE/Espacio para consumir.`,
+        type: 'system',
+        timestamp: time
+      });
+    } else {
+      // Unarmed
+      this.attackRange = PLAYER_STATS.attackRange;
+      this.strikeCooldown.setDuration(500); // default cooldown
+      
+      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+        text: `Manos libres (desarmado)`,
+        type: 'system',
+        timestamp: time
+      });
+    }
+
+    // Emit event so the Hotbar UI updates!
+    gameEvents.emit('hotbar_changed', {
+      slots: this.hotbar,
+      activeSlot: this.activeSlot
     });
   }
 
@@ -439,5 +589,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public getBaseDamage(): number { return this.activeWeapon ? this.activeWeapon.stats.damage : this.baseDamage; }
   public getShieldCharges(): number { return this.shieldCharges; }
   public getMaxShieldCharges(): number { return this.maxShieldCharges; }
+  
+  public getHotbar(): (HotbarSlot | null)[] { return this.hotbar; }
+  public getActiveSlot(): number { return this.activeSlot; }
+  public getLastPickupTime(): number { return this.lastPickupTime; }
+  public setLastPickupTime(time: number): void { this.lastPickupTime = time; }
+  
+  public getChosenSkill(): SkillType { return this.chosenSkill; }
+  public setChosenSkill(skill: SkillType): void { this.chosenSkill = skill; }
 }
 export default Player;

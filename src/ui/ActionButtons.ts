@@ -2,8 +2,6 @@ import Phaser from 'phaser';
 import { Player } from '../entities/Player';
 import { CombatSystem } from '../systems/CombatSystem';
 import { AllianceSystem } from '../systems/AllianceSystem';
-import type { SkillType } from '../game/types';
-import { randomChoice } from '../utils/random';
 
 export class ActionButtons {
   private scene: Phaser.Scene;
@@ -35,7 +33,6 @@ export class ActionButtons {
   }
 
   private setupButtonsList(width: number, height: number): void {
-
     // Action dimensions
     const bw = 90;
     const bh = 45;
@@ -55,7 +52,14 @@ export class ActionButtons {
         w: bw,
         h: bh,
         action: () => {
-          CombatSystem.performPlayerAttack(this.scene, this.player, (this.scene as any).bots, this.scene.time.now);
+          const hotbar = this.player.getHotbar ? this.player.getHotbar() : [];
+          const activeSlot = this.player.getActiveSlot ? this.player.getActiveSlot() : 0;
+          const currentSlot = hotbar[activeSlot];
+          if (currentSlot && currentSlot.type === 'consumable') {
+            this.player.useConsumable(this.scene.time.now);
+          } else {
+            CombatSystem.performPlayerAttack(this.scene, this.player, (this.scene as any).bots, this.scene.time.now);
+          }
         }
       },
       {
@@ -72,9 +76,7 @@ export class ActionButtons {
         h: bh,
         action: () => {
           if (this.player.skillCooldown.isReady(this.scene.time.now)) {
-            // Pick a random skill to cast
-            const skills: SkillType[] = ['sprint', 'shield', 'push'];
-            const chosen = randomChoice(skills);
+            const chosen = this.player.getChosenSkill ? this.player.getChosenSkill() : 'sprint';
             this.player.useSkill(this.scene.time.now, chosen);
           }
         }
@@ -167,7 +169,33 @@ export class ActionButtons {
   }
 
   public updateButtons(time: number): void {
+    const hotbar = this.player.getHotbar ? this.player.getHotbar() : [];
+    const activeSlot = this.player.getActiveSlot ? this.player.getActiveSlot() : 0;
+    const currentSlot = hotbar[activeSlot];
+    const isConsumable = currentSlot && currentSlot.type === 'consumable';
+
     this.buttons.forEach((btn) => {
+      if (btn.key === 'strike') {
+        const targetLabel = isConsumable ? 'USAR' : 'GOLPE';
+        const targetColor = isConsumable ? 0x4caf50 : 0xe53935;
+        
+        if (btn.label !== targetLabel || btn.color !== targetColor) {
+          btn.label = targetLabel;
+          btn.color = targetColor;
+          btn.text.setText(`${btn.label}\n[${btn.hotkey}]`);
+          this.drawButtonState(btn, false);
+        }
+      }
+
+      if (btn.key === 'skill') {
+        const skill = this.player.getChosenSkill ? this.player.getChosenSkill() : 'sprint';
+        const targetLabel = skill === 'sprint' ? 'SPRINT' : (skill === 'shield' ? 'ESCUDO' : 'EMPUJÓN');
+        if (btn.label !== targetLabel) {
+          btn.label = targetLabel;
+          btn.text.setText(`${btn.label}\n[${btn.hotkey}]`);
+        }
+      }
+
       const cdRatio = btn.cooldownObject.getRatio(time);
       if (cdRatio > 0) {
         // Redraw with a grey cooldown shadow sweep representing remaining time

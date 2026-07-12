@@ -5,12 +5,13 @@ export class MinimapSystem {
   private scene: Phaser.Scene;
   private minimapCamera: Phaser.Cameras.Scene2D.Camera | null = null;
   private border: Phaser.GameObjects.Graphics | null = null;
+  private label: Phaser.GameObjects.Text | null = null;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
   }
 
-  public setup(player: Phaser.GameObjects.GameObject, uiElements: Phaser.GameObjects.GameObject[]): void {
+  public setup(player: Phaser.GameObjects.GameObject, hudScene: Phaser.Scene | null): void {
     const width = this.scene.cameras.main.width;
     
     // Position: Top Right, offset by 20px
@@ -28,48 +29,45 @@ export class MinimapSystem {
     // Draw background color for minimap
     this.minimapCamera.setBackgroundColor(0x1b5e20);
 
-    // Ignore UI elements on this camera so they don't show up inside the radar
-    uiElements.forEach((el) => {
-      this.minimapCamera?.ignore(el);
-    });
-
-    // 2. Create border and label drawn on the main scene UI layer (scroll factor 0)
-    this.border = this.scene.add.graphics();
-    this.border.setScrollFactor(0);
-    this.border.setDepth(10005);
-    
-    // Draw dark border box
-    this.border.lineStyle(3, 0x5d4037, 1); // brown woody border
-    this.border.strokeRect(x - 2, y - 2, size + 4, size + 4);
-    
-    // Add text label
-    const label = this.scene.add.text(x + size / 2, y - 12, 'MINIMAPA', {
-      fontFamily: 'monospace',
-      fontSize: '10px',
-      color: '#ffeb3b',
-      stroke: '#000000',
-      strokeThickness: 2,
-    }).setOrigin(0.5);
-    label.setScrollFactor(0);
-    label.setDepth(10005);
-    
-    // Make sure minimap camera ignores the border and label itself!
-    this.minimapCamera.ignore(this.border);
-    this.minimapCamera.ignore(label);
+    // 2. Create border and label drawn on the HUDScene UI layer
+    if (hudScene) {
+      this.border = hudScene.add.graphics();
+      this.border.setDepth(10005);
+      
+      // Draw dark border box
+      this.border.lineStyle(3, 0x5d4037, 1); // brown woody border
+      this.border.strokeRect(x - 2, y - 2, size + 4, size + 4);
+      
+      // Add text label
+      this.label = hudScene.add.text(x + size / 2, y - 12, 'MINIMAPA', {
+        fontFamily: 'monospace',
+        fontSize: '10px',
+        color: '#ffeb3b',
+        stroke: '#000000',
+        strokeThickness: 2,
+      }).setOrigin(0.5);
+      this.label.setDepth(10005);
+    }
   }
 
   public handleResize(width: number): void {
-    if (this.minimapCamera && this.border) {
-      const size = 120;
-      const padding = 20;
-      const x = width - size - padding;
-      const y = padding + 40;
+    const size = 120;
+    const padding = 20;
+    const x = width - size - padding;
+    const y = padding + 40;
 
+    if (this.minimapCamera) {
       this.minimapCamera.setPosition(x, y);
-      
+    }
+    
+    if (this.border) {
       this.border.clear();
       this.border.lineStyle(3, 0x5d4037, 1);
       this.border.strokeRect(x - 2, y - 2, size + 4, size + 4);
+    }
+
+    if (this.label) {
+      this.label.setPosition(x + size / 2, y - 12);
     }
   }
 
@@ -79,6 +77,9 @@ export class MinimapSystem {
     }
     if (this.border) {
       this.border.destroy();
+    }
+    if (this.label) {
+      this.label.destroy();
     }
   }
 }

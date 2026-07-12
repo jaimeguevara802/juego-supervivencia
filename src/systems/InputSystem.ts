@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 
 export class InputSystem {
   private scene: Phaser.Scene;
-  private keys: Record<string, Phaser.Input.Keyboard.Key | undefined> = {};
+  public keys: Record<string, Phaser.Input.Keyboard.Key | undefined> = {};
   
   // Virtual joystick properties
   private joystickBase: Phaser.GameObjects.Arc | null = null;
@@ -33,12 +33,13 @@ export class InputSystem {
         strike: Phaser.Input.Keyboard.KeyCodes.SPACE,
         skill: Phaser.Input.Keyboard.KeyCodes.E,
         helper: Phaser.Input.Keyboard.KeyCodes.Q,
-        alliance: Phaser.Input.Keyboard.KeyCodes.F
+        alliance: Phaser.Input.Keyboard.KeyCodes.F,
+        slot1: Phaser.Input.Keyboard.KeyCodes.ONE,
+        slot2: Phaser.Input.Keyboard.KeyCodes.TWO,
+        slot3: Phaser.Input.Keyboard.KeyCodes.THREE
       }) as Record<string, Phaser.Input.Keyboard.Key>;
     }
-  }
-
-  private setupMobileControls(): void {
+  }  private setupMobileControls(): void {
     // Only display virtual joystick if device supports touch or screen is small
     const isTouch = this.scene.sys.game.device.input.touch;
     const isSmallScreen = window.innerWidth < 800;

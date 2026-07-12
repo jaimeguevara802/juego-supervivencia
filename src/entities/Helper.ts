@@ -13,6 +13,11 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
   
   private target: Bot | null = null;
 
+  // Health system for Helper
+  private hp: number = 40;
+  private healthBarBg!: Phaser.GameObjects.Graphics;
+  private healthBarFill!: Phaser.GameObjects.Graphics;
+
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'firulais');
 
@@ -33,8 +38,10 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
     }
     this.setDepth(y);
 
-    // Dynamic depth sorting
-    scene.events.on(Phaser.Scenes.Events.UPDATE, this.preUpdateDepth, this);
+    // Setup graphics for health bar
+    this.healthBarBg = this.scene.add.graphics().setDepth(20000);
+    this.healthBarFill = this.scene.add.graphics().setDepth(20001);
+    this.drawHealthBar();
 
     // Lifespan timer (12 seconds)
     this.lifespanTimer = scene.time.addEvent({
@@ -63,10 +70,10 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
     });
   }
 
-  private preUpdateDepth(): void {
-    if (this.active) {
-      this.setDepth(this.y);
-    }
+  public preUpdate(time: number, delta: number): void {
+    super.preUpdate(time, delta);
+    this.setDepth(this.y);
+    this.drawHealthBar();
   }
 
   private createSpawnParticles(): void {
@@ -86,6 +93,64 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
       stopAfter: 15
     });
     particles.setDepth(this.depth + 1);
+  }
+
+  private drawHealthBar(): void {
+    if (!this.active || this.hp <= 0) return;
+    this.healthBarBg.clear();
+    this.healthBarFill.clear();
+
+    const bw = 24;
+    const bh = 3;
+    const bx = this.x - bw / 2;
+    const by = this.y - 20;
+
+    this.healthBarBg.fillStyle(0x000000, 0.6);
+    this.healthBarBg.fillRect(bx, by, bw, bh);
+
+    const ratio = this.hp / 40;
+    this.healthBarFill.fillStyle(0xe53935, 1); // red
+    this.healthBarFill.fillRect(bx, by, bw * ratio, bh);
+  }
+
+  public takeDamage(amount: number, attackerName: string): void {
+    if (!this.active || this.hp <= 0) return;
+    this.hp = Math.max(0, this.hp - amount);
+    this.drawHealthBar();
+
+    // Floating damage text
+    const dText = this.scene.add.text(this.x, this.y - 20, `-${amount}`, {
+      fontFamily: 'monospace',
+      fontSize: '11px',
+      color: '#ff5722',
+      stroke: '#000000',
+      strokeThickness: 2
+    }).setOrigin(0.5).setDepth(20005);
+    
+    this.scene.tweens.add({
+      targets: dText,
+      y: this.y - 45,
+      alpha: 0,
+      duration: 600,
+      onComplete: () => dText.destroy()
+    });
+
+    // Notify multiplayer server if multiplayer mode is active (handled in GameScene)
+    gameEvents.emit('helper_damaged_local', {
+      id: this.lifespanTimer.delay.toString(), // or we can use another ID identifier
+      hp: this.hp,
+      damage: amount,
+      attacker: attackerName
+    });
+
+    if (this.hp <= 0) {
+      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+        text: `Firulais fue derrotado por ${attackerName}.`,
+        type: 'combat',
+        timestamp: this.scene.time.now
+      });
+      this.dismiss();
+    }
   }
 
   // Update dog AI tracking and attack behaviors
@@ -177,7 +242,8 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
     });
 
     this.lifespanTimer.destroy();
-    this.scene.events.off(Phaser.Scenes.Events.UPDATE, this.preUpdateDepth, this);
+    if (this.healthBarBg) this.healthBarBg.destroy();
+    if (this.healthBarFill) this.healthBarFill.destroy();
     this.destroy();
   }
 }

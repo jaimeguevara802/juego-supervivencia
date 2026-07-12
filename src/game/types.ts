@@ -14,7 +14,6 @@ export type ItemType =
   | 'axe'
   | 'slingshot'
   | 'pistol';
-
 export type SkillType = 'sprint' | 'shield' | 'push';
 
 export interface WeaponStats {
@@ -23,6 +22,12 @@ export interface WeaponStats {
   range: number;
   cooldown: number;
   type: ItemType;
+}
+
+export interface HotbarSlot {
+  type: 'weapon' | 'consumable';
+  itemType: ItemType;
+  weaponStats?: WeaponStats;
 }
 
 export interface CharacterStats {

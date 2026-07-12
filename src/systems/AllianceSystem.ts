@@ -38,7 +38,6 @@ export class AllianceSystem {
         }
       }
     });
-
     // Verify distance range
     if (closestBot && minDist <= ALLIANCE_CONFIG.range) {
       const target: Bot = closestBot;
@@ -50,6 +49,7 @@ export class AllianceSystem {
           type: 'system',
           timestamp: time
         });
+        player.allianceCooldown.trigger(time - ALLIANCE_CONFIG.cooldown + 2000); // 2 second failure cooldown
         return;
       }
 
@@ -80,6 +80,7 @@ export class AllianceSystem {
         type: 'system',
         timestamp: time
       });
+      player.allianceCooldown.trigger(time - ALLIANCE_CONFIG.cooldown + 2000); // 2 second failure cooldown
     }
   }
 }

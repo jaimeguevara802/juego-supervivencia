@@ -1,16 +1,15 @@
 import Phaser from 'phaser';
 import type { ItemType, WeaponStats } from '../game/types';
 import { WEAPON_CONFIGS } from '../game/constants';
-
 export class Item extends Phaser.Physics.Arcade.Sprite {
+  public itemId: string;
   public itemType: ItemType;
   public weaponStats: WeaponStats | null = null;
   public isPicked: boolean = false;
 
   constructor(scene: Phaser.Scene, x: number, y: number, itemType: ItemType) {
-    // Canvas generated textures: item_medkit, item_crate, item_bat, item_axe, item_slingshot, item_pistol
     super(scene, x, y, `item_${itemType}`);
-    
+    this.itemId = Phaser.Utils.String.UUID();
     this.itemType = itemType;
     this.weaponStats = WEAPON_CONFIGS[itemType];
 

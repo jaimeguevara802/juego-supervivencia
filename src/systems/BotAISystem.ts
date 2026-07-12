@@ -5,6 +5,7 @@ import { Item } from '../entities/Item';
 import { CombatSystem } from './CombatSystem';
 import { getDistance } from '../utils/math';
 import { WORLD_WIDTH, WORLD_HEIGHT } from '../game/constants';
+import { gameEvents } from '../game/events';
 
 export class BotAISystem {
   public static update(
@@ -15,11 +16,37 @@ export class BotAISystem {
     time: number
   ): void {
     const activeBots = bots.filter(b => b.active && b.isAlive());
-
     activeBots.forEach((bot) => {
-      // Limit decision updates to every 200ms to save performance
+      // 0. Rare chance of forming temporary alliances between neutral bots
+      if (!bot.isAlliedWithPlayer() && !bot.getAlliedBotId() && Phaser.Math.Between(1, 400) === 1) {
+        // Find nearest neutral bot in range
+        let closestBot: Bot | null = null;
+        let minDist = 150;
+
+        for (const other of activeBots) {
+          if (other !== bot && !other.isAlliedWithPlayer() && !other.getAlliedBotId()) {
+            const dist = getDistance(bot.x, bot.y, other.x, other.y);
+            if (dist < minDist) {
+              minDist = dist;
+              closestBot = other;
+            }
+          }
+        }
+
+        if (closestBot) {
+          bot.makeBotAlliance(closestBot.getBotId(), 18000);
+          closestBot.makeBotAlliance(bot.getBotId(), 18000);
+
+          gameEvents.emit('log_added', {
+            text: `¡${bot.getBotName()} y ${closestBot.getBotName()} formaron una alianza temporal!`,
+            type: 'alliance',
+            timestamp: time
+          });
+        }
+      }
+
+      // Limit decision updates to save performance
       if (time < bot.getDecisionTime()) {
-        // Keep running in current direction
         this.maintainMovement(bot, player, time);
         return;
       }
@@ -31,7 +58,7 @@ export class BotAISystem {
   }
 
   private static evaluateState(
-    _scene: Phaser.Scene,
+    scene: Phaser.Scene,
     bot: Bot,
     allBots: Bot[],
     player: Player,
@@ -70,7 +97,30 @@ export class BotAISystem {
       return;
     }
 
-    // 2. LOW HEALTH RETREAT / HEAL SEARCH
+    // 2. DEFEND AGAINST HOSTILE HELPER (DOG)
+    const helpers = (scene as any).helpers;
+    if (helpers && !bot.isAlliedWithPlayer()) {
+      let closestHelper: any = null;
+      let minHelperDist = 120; // Dog aggro trigger distance
+
+      helpers.getChildren().forEach((hObj: any) => {
+        if (hObj.active && hObj.hp > 0) {
+          const dist = getDistance(bot.x, bot.y, hObj.x, hObj.y);
+          if (dist < minHelperDist) {
+            minHelperDist = dist;
+            closestHelper = hObj;
+          }
+        }
+      });
+
+      if (closestHelper) {
+        bot.setBotState('chase_helper' as any); // Custom state for attacking dogs
+        bot.setTarget(closestHelper);
+        return;
+      }
+    }
+
+    // 3. LOW HEALTH RETREAT / HEAL SEARCH
     if (myHpRatio < 0.35) {
       // Find nearest medkit
       const medkits = items.filter(item => !item.isPicked && item.itemType === 'medkit');
@@ -94,7 +144,7 @@ export class BotAISystem {
       }
     }
 
-    // 3. WEAPON SEARCH (If bot is weaponless, search nearby weapon drops)
+    // 4. WEAPON SEARCH (If bot is weaponless, search nearby weapon drops)
     if (!bot.getWeapon()) {
       const weapons = items.filter(item => !item.isPicked && item.itemType !== 'medkit' && item.itemType !== 'crate');
       if (weapons.length > 0) {
@@ -117,7 +167,7 @@ export class BotAISystem {
       }
     }
 
-    // 4. CHASE PLAYER
+    // 5. CHASE PLAYER
     if (player.isAlive()) {
       const distToPlayer = getDistance(bot.x, bot.y, player.x, player.y);
       if (distToPlayer < 170) {
@@ -127,12 +177,17 @@ export class BotAISystem {
       }
     }
 
-    // 5. CHASE OTHER BOTS
+    // 6. CHASE OTHER BOTS (Non-allied)
     let closestBotTarget: Bot | null = null;
     let minBotDist = 140;
 
     allBots.forEach((otherBot) => {
-      if (otherBot !== bot && otherBot.isAlive() && !otherBot.isAlliedWithPlayer()) {
+      if (otherBot !== bot && otherBot.isAlive()) {
+        // Skip player allies if this bot is also allied
+        if (bot.isAlliedWithPlayer() && otherBot.isAlliedWithPlayer()) return;
+        // Skip if they are allied with each other
+        if (bot.isAlliedWithBot(otherBot)) return;
+
         const dist = getDistance(bot.x, bot.y, otherBot.x, otherBot.y);
         if (dist < minBotDist) {
           minBotDist = dist;
@@ -147,7 +202,7 @@ export class BotAISystem {
       return;
     }
 
-    // 6. DEFAULT WANDER
+    // 7. DEFAULT WANDER
     bot.setBotState('wander');
     bot.setTarget(null);
   }
@@ -163,7 +218,6 @@ export class BotAISystem {
     const speed = bot.getSpeed();
     const attackRange = bot.getAttackRange();
 
-    // Reset velocities if state is attack, otherwise calculate
     if (state === 'wander') {
       // Pick a random point if currently stationary or timer expires
       const distToWander = getDistance(bot.x, bot.y, bot.wanderX, bot.wanderY);
@@ -204,14 +258,25 @@ export class BotAISystem {
       }
     } 
     
+    else if (state === ('chase_helper' as any) && target && target.active && target.hp > 0) {
+      const dist = getDistance(bot.x, bot.y, target.x, target.y);
+      if (dist <= attackRange) {
+        bot.setVelocity(0);
+        // Direct attack helper
+        if (time >= bot.getAttackCooldownUntil()) {
+          bot.triggerAttack(time);
+          target.takeDamage(bot.getBaseDamage(), bot.name);
+          CombatSystem.drawSlashEffect(scene, bot.x, bot.y, target.x, target.y);
+        }
+      } else {
+        scene.physics.moveToObject(bot, target, speed);
+      }
+    }
+
     else if (state === 'follow_ally' && target && target.isAlive()) {
       const dist = getDistance(bot.x, bot.y, target.x, target.y);
       if (dist > 90) {
-        // Run to keep up
         scene.physics.moveToObject(bot, target, speed * 1.1);
-      } else if (dist < 60) {
-        // Move back or stop
-        bot.setVelocity(0);
       } else {
         bot.setVelocity(0);
       }
@@ -228,24 +293,51 @@ export class BotAISystem {
     } 
     
     else {
-      // Safety default
       bot.setVelocity(0);
+    }
+
+    // Slide along walls/obstacles when blocked to prevent getting stuck (For all states!)
+    const body = bot.body as Phaser.Physics.Arcade.Body;
+    if (body) {
+      if (body.blocked.left || body.blocked.right || body.blocked.up || body.blocked.down) {
+        const tx = (state === 'wander') ? bot.wanderX : (target ? target.x : bot.wanderX);
+        const ty = (state === 'wander') ? bot.wanderY : (target ? target.y : bot.wanderY);
+
+        if (tx !== 0 || ty !== 0) {
+          const dx = tx - bot.x;
+          const dy = ty - bot.y;
+
+          if (body.blocked.left || body.blocked.right) {
+            body.velocity.y = dy > 0 ? speed : -speed;
+          }
+          if (body.blocked.up || body.blocked.down) {
+            body.velocity.x = dx > 0 ? speed : -speed;
+          }
+        }
+      }
     }
   }
 
-  // To prevent jitter, keep running in the current direction between decisions
   private static maintainMovement(bot: Bot, player: Player, time: number): void {
     const state = bot.getBotState();
     const target = bot.getTarget();
     const attackRange = bot.getAttackRange();
 
     // If chasing/attacking and target is in strike range, stop and strike!
-    if (target && (state === 'chase_player' || state === 'chase_bot' || state === 'attack_enemy')) {
-      if (target.active && target.isAlive()) {
+    if (target && (state === 'chase_player' || state === 'chase_bot' || state === 'attack_enemy' || state === ('chase_helper' as any))) {
+      if (target.active && (target.isAlive ? target.isAlive() : target.hp > 0)) {
         const dist = getDistance(bot.x, bot.y, target.x, target.y);
         if (dist <= attackRange) {
           bot.setVelocity(0);
-          CombatSystem.performBotAttack(bot.scene, bot, player, (bot.scene as any).bots, time);
+          if (state === ('chase_helper' as any)) {
+            if (time >= bot.getAttackCooldownUntil()) {
+              bot.triggerAttack(time);
+              target.takeDamage(bot.getBaseDamage(), bot.name);
+              CombatSystem.drawSlashEffect(bot.scene, bot.x, bot.y, target.x, target.y);
+            }
+          } else {
+            CombatSystem.performBotAttack(bot.scene, bot, player, (bot.scene as any).bots, time);
+          }
         }
       }
     }

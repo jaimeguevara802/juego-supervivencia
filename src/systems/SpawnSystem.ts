@@ -3,40 +3,38 @@ import { Player } from '../entities/Player';
 import { Bot } from '../entities/Bot';
 import { Item } from '../entities/Item';
 import { WORLD_WIDTH, WORLD_HEIGHT, BOTS_CONFIG } from '../game/constants';
-
 export class SpawnSystem {
-  // Spawn player near center
-  public static spawnPlayer(scene: Phaser.Scene): Player {
+  // Get equidistant circular positions around center
+  public static getCircularPositions(count: number, radius: number = 300): { x: number; y: number }[] {
     const cx = WORLD_WIDTH / 2;
     const cy = WORLD_HEIGHT / 2;
-    // Offset player slightly from absolute center
-    const px = cx + Phaser.Math.Between(-100, 100);
-    const py = cy + Phaser.Math.Between(-100, 100);
-    
-    return new Player(scene, px, py);
+    const positions: { x: number; y: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      positions.push({
+        x: cx + Math.cos(angle) * radius,
+        y: cy + Math.sin(angle) * radius
+      });
+    }
+    return positions;
   }
 
-  // Spawn bots in circular distribution around center
-  public static spawnBots(scene: Phaser.Scene): Bot[] {
-    const cx = WORLD_WIDTH / 2;
-    const cy = WORLD_HEIGHT / 2;
-    const spawnRadius = 250; // Bots start outside item spawn zone
+  // Spawn player at specific safe position
+  public static spawnPlayer(scene: Phaser.Scene, x: number, y: number): Player {
+    return new Player(scene, x, y);
+  }
+
+  // Spawn bots in specific safe positions
+  public static spawnBots(scene: Phaser.Scene, positions: { x: number; y: number }[]): Bot[] {
     const botsList: Bot[] = [];
-
     BOTS_CONFIG.forEach((botConf, index) => {
-      // Angular spacing
-      const angle = (index / BOTS_CONFIG.length) * Math.PI * 2;
-      const bx = cx + Math.cos(angle) * spawnRadius + Phaser.Math.Between(-20, 20);
-      const by = cy + Math.sin(angle) * spawnRadius + Phaser.Math.Between(-20, 20);
-
-      const bot = new Bot(scene, bx, by, botConf);
+      const pos = positions[index] || { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
+      const bot = new Bot(scene, pos.x, pos.y, botConf);
       botsList.push(bot);
     });
-
     return botsList;
   }
 
-  // Spawn initial weapons and items in center
   public static spawnInitialItems(scene: Phaser.Scene, group: Phaser.Physics.Arcade.Group): void {
     const cx = WORLD_WIDTH / 2;
     const cy = WORLD_HEIGHT / 2;
@@ -72,18 +70,16 @@ export class SpawnSystem {
     }
   }
 
-  // Spawns items randomly across the map (excluding water) during the game loop
-  public static spawnScatteredItem(scene: Phaser.Scene, group: Phaser.Physics.Arcade.Group, tileGrid: number[][]): void {
+  public static spawnScatteredItem(scene: Phaser.Scene, group: Phaser.Physics.Arcade.Group, tileGrid: number[][]): Item | null {
     const types: any[] = ['medkit', 'crate', 'bat', 'axe', 'slingshot', 'pistol'];
     const itemType = types[Math.floor(Math.random() * types.length)];
 
     const cols = tileGrid[0].length;
     const rows = tileGrid.length;
 
-    let spawned = false;
     let attempts = 0;
 
-    while (!spawned && attempts < 30) {
+    while (attempts < 30) {
       attempts++;
       const c = Phaser.Math.Between(2, cols - 3);
       const r = Phaser.Math.Between(2, rows - 3);
@@ -93,9 +89,10 @@ export class SpawnSystem {
         const y = r * 32 + 16;
         const item = new Item(scene, x, y, itemType);
         group.add(item);
-        spawned = true;
+        return item;
       }
     }
+    return null;
   }
 }
 export default SpawnSystem;

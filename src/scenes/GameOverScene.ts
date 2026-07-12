@@ -3,10 +3,15 @@ import Phaser from 'phaser';
 interface GameOverData {
   result: 'win' | 'lose';
   reason: string;
+  isMultiplayer?: boolean;
+  socket?: any;
 }
 
 export class GameOverScene extends Phaser.Scene {
   private dataReceived!: GameOverData;
+  private socket: any = null;
+  private isMultiplayer: boolean = false;
+  private voteStatusText: Phaser.GameObjects.Text | null = null;
 
   constructor() {
     super('GameOverScene');
@@ -14,6 +19,8 @@ export class GameOverScene extends Phaser.Scene {
 
   init(data: GameOverData): void {
     this.dataReceived = data || { result: 'lose', reason: 'Te eliminaron.' };
+    this.isMultiplayer = !!this.dataReceived.isMultiplayer;
+    this.socket = this.dataReceived.socket || null;
   }
 
   create(): void {
@@ -75,6 +82,16 @@ export class GameOverScene extends Phaser.Scene {
     playAgainText.setOrigin(0.5);
     playAgainText.setInteractive({ useHandCursor: true });
 
+    // Vote status indicator for multiplayer
+    if (this.isMultiplayer) {
+      this.voteStatusText = this.add.text(width / 2, height / 2 + 40, 'Esperando votos de reinicio...', {
+        fontFamily: 'monospace',
+        fontSize: '11px',
+        color: '#ffeb3b',
+        align: 'center'
+      }).setOrigin(0.5);
+    }
+
     playAgainText.on('pointerover', () => {
       playAgainText.setScale(1.08);
       playAgainText.setColor('#ffeb3b');
@@ -86,10 +103,17 @@ export class GameOverScene extends Phaser.Scene {
     });
 
     playAgainText.on('pointerdown', () => {
-      this.cameras.main.fadeOut(500, 0, 0, 0);
-      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-        this.scene.start('GameScene');
-      });
+      if (this.isMultiplayer && this.socket) {
+        this.socket.emit('vote_restart');
+        playAgainText.disableInteractive();
+        playAgainText.setText('VOTADO (ESPERANDO)');
+        playAgainText.setColor('#888888');
+      } else {
+        this.cameras.main.fadeOut(500, 0, 0, 0);
+        this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+          this.scene.start('GameScene', { isMultiplayer: false });
+        });
+      }
     });
 
     // Menu button
@@ -105,7 +129,40 @@ export class GameOverScene extends Phaser.Scene {
     menuBtn.on('pointerover', () => menuBtn.setColor('#ffffff'));
     menuBtn.on('pointerout', () => menuBtn.setColor('#b0bec5'));
     menuBtn.on('pointerdown', () => {
+      if (this.socket) {
+        this.socket.disconnect();
+        this.socket = null;
+      }
       this.scene.start('MenuScene');
     });
+
+    // Listen to network events if in multiplayer
+    if (this.isMultiplayer && this.socket) {
+      this.socket.on('restart_votes_update', (data: { votes: number; total: number }) => {
+        if (this.voteStatusText) {
+          this.voteStatusText.setText(`Reiniciar partida: ${data.votes} / ${data.total} votos`);
+        }
+      });
+
+      this.socket.on('game_started', (data: any) => {
+        // Clear listeners to avoid memory leaks
+        this.socket.off('restart_votes_update');
+        this.socket.off('game_started');
+        
+        // Transition back to GameScene
+        this.cameras.main.fadeOut(500, 0, 0, 0);
+        this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+          this.scene.start('GameScene', {
+            isMultiplayer: true,
+            socket: this.socket,
+            roomId: data.roomId,
+            players: data.players,
+            botPositions: data.botPositions,
+            withBots: data.withBots
+          });
+        });
+      });
+    }
   }
 }
+export default GameOverScene;

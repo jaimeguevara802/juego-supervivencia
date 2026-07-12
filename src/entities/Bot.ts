@@ -30,6 +30,10 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
   private target: any = null; // Can be Player, Bot, or Item
   private alliedWithPlayer: boolean = false;
   private allianceExpiresAt: number = 0;
+  
+  // Bot-to-bot alliance system
+  private alliedBotId: string | null = null;
+  private botAllianceExpiresAt: number = 0;
 
   // Visuals
   private nameLabel: Phaser.GameObjects.Text;
@@ -410,6 +414,30 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
     });
   }
 
+  public getBotId(): string {
+    return this.botId;
+  }
+
+  public getAlliedBotId(): string | null {
+    return this.alliedBotId;
+  }
+
+  public makeBotAlliance(otherBotId: string, durationMs: number): void {
+    this.alliedBotId = otherBotId;
+    this.botAllianceExpiresAt = this.scene.time.now + durationMs;
+  }
+
+  public breakBotAlliance(): void {
+    this.alliedBotId = null;
+  }
+
+  public isAlliedWithBot(otherBot: Bot): boolean {
+    if (this.alliedBotId && this.scene.time.now > this.botAllianceExpiresAt) {
+      this.alliedBotId = null;
+    }
+    return this.alliedBotId === otherBot.getBotId();
+  }
+
   // Heal bot
   public heal(amount: number): void {
     if (this.isDead) return;
@@ -462,8 +490,8 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
   }
 
   // Getters/Setters
-  public getBotId(): string { return this.botId; }
   public getBotName(): string { return this.botName; }
+
   public getHp(): number { return this.hp; }
   public getMaxHp(): number { return this.maxHp; }
   public isAlive(): boolean { return !this.isDead; }

@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
+import { io, Socket } from 'socket.io-client';
 
 export class MenuScene extends Phaser.Scene {
+  private socket: Socket | null = null;
+
   constructor() {
     super('MenuScene');
   }
@@ -41,7 +44,7 @@ export class MenuScene extends Phaser.Scene {
     // Subtitle description
     const descText = this.add.text(
       width / 2,
-      height / 2 - 110,
+      height / 2 - 120,
       'Sobrevive, recoge recursos, forma alianzas\ny queda como el último sobreviviente.',
       {
         fontFamily: 'monospace, Arial',
@@ -53,14 +56,14 @@ export class MenuScene extends Phaser.Scene {
     );
     descText.setOrigin(0.5);
 
-    // 3. Play Button (interactive with hover animations)
+    // 3. Play Button (Local Game)
     const btnBg = this.add.graphics();
     btnBg.fillStyle(0x4caf50, 1);
-    btnBg.fillRoundedRect(width / 2 - 120, height / 2 - 50, 240, 50, 12);
+    btnBg.fillRoundedRect(width / 2 - 120, height / 2 - 80, 240, 44, 12);
     
-    const playButton = this.add.text(width / 2, height / 2 - 25, 'INICIAR PARTIDA', {
+    const playButton = this.add.text(width / 2, height / 2 - 58, 'PARTIDA LOCAL', {
       fontFamily: 'monospace, Arial Black',
-      fontSize: '18px',
+      fontSize: '16px',
       color: '#ffffff',
       stroke: '#1b5e20',
       strokeThickness: 4,
@@ -70,7 +73,7 @@ export class MenuScene extends Phaser.Scene {
 
     // Interactive effects
     playButton.on('pointerover', () => {
-      playButton.setScale(1.1);
+      playButton.setScale(1.08);
       playButton.setColor('#ffeb3b');
     });
 
@@ -83,11 +86,40 @@ export class MenuScene extends Phaser.Scene {
       // Transition out
       this.cameras.main.fadeOut(500, 0, 0, 0);
       this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-        this.scene.start('GameScene');
+        this.scene.start('GameScene', { isMultiplayer: false });
       });
     });
 
-    // 4. Controls guide box
+    // 4. Multiplayer Button
+    const mpBtnBg = this.add.graphics();
+    mpBtnBg.fillStyle(0x1976d2, 1); // blue
+    mpBtnBg.fillRoundedRect(width / 2 - 120, height / 2 - 24, 240, 44, 12);
+
+    const mpButton = this.add.text(width / 2, height / 2 - 2, 'MODO MULTIJUGADOR', {
+      fontFamily: 'monospace, Arial Black',
+      fontSize: '16px',
+      color: '#ffffff',
+      stroke: '#0d47a1',
+      strokeThickness: 4,
+    });
+    mpButton.setOrigin(0.5);
+    mpButton.setInteractive({ useHandCursor: true });
+
+    mpButton.on('pointerover', () => {
+      mpButton.setScale(1.08);
+      mpButton.setColor('#ffeb3b');
+    });
+
+    mpButton.on('pointerout', () => {
+      mpButton.setScale(1.0);
+      mpButton.setColor('#ffffff');
+    });
+
+    mpButton.on('pointerdown', () => {
+      this.showMultiplayerLobby();
+    });
+
+    // 5. Controls guide box
     const controlsY = height / 2 + 80;
     
     const controlTitle = this.add.text(width / 2, controlsY - 30, 'CONTROLES', {
@@ -100,8 +132,8 @@ export class MenuScene extends Phaser.Scene {
 
     const controlsData = [
       { key: 'WASD / Flechas', desc: 'Moverse por el mapa' },
-      { key: 'Espacio (o clic GOLPE)', desc: 'Atacar al enemigo cercano' },
-      { key: 'E (o clic HABILIDAD)', desc: 'Activar Sprint, Escudo o Empujón' },
+      { key: 'Espacio (o clic GOLPE)', desc: 'Atacar al enemigo cercano / Usar item' },
+      { key: 'E (o clic HABILIDAD)', desc: 'Activar poder seleccionado al inicio' },
       { key: 'Q (o clic AYUDANTE)', desc: 'Invocar a Firulais (12s)' },
       { key: 'F (o clic ALIANZA)', desc: 'Proponer alianza temporal (18s)' }
     ];
@@ -133,4 +165,391 @@ export class MenuScene extends Phaser.Scene {
     });
     credits.setOrigin(0.5);
   }
+
+  private showMultiplayerLobby(): void {
+    // Inject style if not present
+    if (!document.getElementById('mp-lobby-styles')) {
+      const style = document.createElement('style');
+      style.id = 'mp-lobby-styles';
+      style.innerHTML = `
+        #mp-lobby-overlay {
+          position: absolute;
+          top: 0; left: 0; width: 100vw; height: 100vh;
+          background: rgba(0, 0, 0, 0.85);
+          display: flex; justify-content: center; align-items: center;
+          z-index: 100000;
+          font-family: monospace, sans-serif;
+          color: #fff;
+        }
+        .mp-card {
+          background: rgba(26, 26, 26, 0.95);
+          border: 3px solid #1976d2;
+          border-radius: 12px;
+          padding: 25px;
+          width: 420px;
+          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+          text-align: center;
+        }
+        .mp-title {
+          color: #ffeb3b;
+          margin-top: 0;
+          margin-bottom: 20px;
+          font-size: 20px;
+          text-transform: uppercase;
+        }
+        .mp-tabs {
+          display: flex;
+          margin-bottom: 20px;
+          border-bottom: 2px solid #333;
+        }
+        .mp-tab {
+          flex: 1;
+          padding: 10px;
+          cursor: pointer;
+          background: none;
+          border: none;
+          color: #888;
+          font-size: 13px;
+          font-family: inherit;
+          font-weight: bold;
+        }
+        .mp-tab.active {
+          color: #ffeb3b;
+          border-bottom: 3px solid #ffeb3b;
+        }
+        .mp-form-group {
+          margin-bottom: 12px;
+          text-align: left;
+        }
+        .mp-form-group label {
+          display: block;
+          font-size: 11px;
+          color: #81c784;
+          margin-bottom: 4px;
+        }
+        .mp-input {
+          width: 100%;
+          padding: 8px;
+          border-radius: 6px;
+          border: 1px solid #444;
+          background: #000;
+          color: #fff;
+          font-family: inherit;
+          box-sizing: border-box;
+          font-size: 12px;
+        }
+        .mp-checkbox-container {
+          display: flex;
+          align-items: center;
+          margin-bottom: 12px;
+          font-size: 12px;
+          color: #81c784;
+        }
+        .mp-checkbox {
+          margin-right: 8px;
+          accent-color: #1976d2;
+        }
+        .mp-btn {
+          width: 100%;
+          padding: 10px;
+          background: #1976d2;
+          border: none;
+          border-radius: 6px;
+          color: #fff;
+          font-family: inherit;
+          font-weight: bold;
+          cursor: pointer;
+          font-size: 13px;
+          margin-top: 10px;
+          transition: transform 0.1s;
+        }
+        .mp-btn:hover {
+          background: #1e88e5;
+        }
+        .mp-btn:active {
+          transform: scale(0.98);
+        }
+        .mp-btn-cancel {
+          background: #e53935;
+          margin-top: 8px;
+        }
+        .mp-btn-cancel:hover {
+          background: #d32f2f;
+        }
+        .mp-player-list {
+          list-style: none;
+          padding: 0;
+          margin: 15px 0;
+          text-align: left;
+          background: #000;
+          border-radius: 6px;
+          max-height: 120px;
+          overflow-y: auto;
+          border: 1px solid #333;
+        }
+        .mp-player-item {
+          padding: 6px 10px;
+          border-bottom: 1px solid #222;
+          font-size: 11px;
+          display: flex;
+          justify-content: space-between;
+        }
+        .mp-player-item span.host {
+          color: #ffeb3b;
+          font-weight: bold;
+        }
+        .mp-status-msg {
+          font-size: 11px;
+          color: #ffeb3b;
+          margin-top: 5px;
+          min-height: 15px;
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
+    const overlay = document.createElement('div');
+    overlay.id = 'mp-lobby-overlay';
+    overlay.innerHTML = `
+      <div class="mp-card" id="mp-lobby-card">
+        <h3 class="mp-title">MODO MULTIJUGADOR</h3>
+        <div class="mp-tabs">
+          <button class="mp-tab active" id="tab-join">UNIRSE A SALA</button>
+          <button class="mp-tab" id="tab-create">CREAR SALA</button>
+        </div>
+        
+        <!-- Join Room Form -->
+        <div id="form-join">
+          <div class="mp-form-group">
+            <label>TU NOMBRE</label>
+            <input type="text" class="mp-input" id="join-player-name" placeholder="Ej: Pedro" value="Pedro">
+          </div>
+          <div class="mp-form-group">
+            <label>NOMBRE DE LA SALA</label>
+            <input type="text" class="mp-input" id="join-room-name" placeholder="Ej: Supervivientes">
+          </div>
+          <div class="mp-form-group">
+            <label>CONTRASEÑA (OPCIONAL)</label>
+            <input type="password" class="mp-input" id="join-room-pass" placeholder="••••••••">
+          </div>
+          <button class="mp-btn" id="btn-submit-join">UNIRSE A LA SALA</button>
+        </div>
+
+        <!-- Create Room Form (Hidden initially) -->
+        <div id="form-create" style="display:none;">
+          <div class="mp-form-group">
+            <label>TU NOMBRE (HOST)</label>
+            <input type="text" class="mp-input" id="create-player-name" placeholder="Ej: Juan" value="Juan">
+          </div>
+          <div class="mp-form-group">
+            <label>NOMBRE DE LA SALA</label>
+            <input type="text" class="mp-input" id="create-room-name" placeholder="Ej: Supervivientes">
+          </div>
+          <div class="mp-form-group">
+            <label>CONTRASEÑA (OPCIONAL)</label>
+            <input type="password" class="mp-input" id="create-room-pass" placeholder="••••••••">
+          </div>
+          <div class="mp-checkbox-container">
+            <input type="checkbox" class="mp-checkbox" id="create-room-bots" checked>
+            <span>Incluir Bots en la partida</span>
+          </div>
+          <button class="mp-btn" id="btn-submit-create">CREAR Y ENTRAR</button>
+        </div>
+
+        <div class="mp-status-msg" id="mp-status-msg"></div>
+        <button class="mp-btn mp-btn-cancel" id="btn-lobby-close">VOLVER</button>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const tabJoin = document.getElementById('tab-join')!;
+    const tabCreate = document.getElementById('tab-create')!;
+    const formJoin = document.getElementById('form-join')!;
+    const formCreate = document.getElementById('form-create')!;
+    const statusMsg = document.getElementById('mp-status-msg')!;
+
+    tabJoin.addEventListener('click', () => {
+      tabJoin.classList.add('active');
+      tabCreate.classList.remove('active');
+      formJoin.style.display = 'block';
+      formCreate.style.display = 'none';
+      statusMsg.innerText = '';
+    });
+
+    tabCreate.addEventListener('click', () => {
+      tabCreate.classList.add('active');
+      tabJoin.classList.remove('active');
+      formCreate.style.display = 'block';
+      formJoin.style.display = 'none';
+      statusMsg.innerText = '';
+    });
+
+    document.getElementById('btn-lobby-close')!.addEventListener('click', () => {
+      if (this.socket) {
+        this.socket.disconnect();
+        this.socket = null;
+      }
+      overlay.remove();
+    });
+
+    // Submit Create
+    document.getElementById('btn-submit-create')!.addEventListener('click', () => {
+      const name = (document.getElementById('create-player-name') as HTMLInputElement).value.trim();
+      const roomName = (document.getElementById('create-room-name') as HTMLInputElement).value.trim();
+      const password = (document.getElementById('create-room-pass') as HTMLInputElement).value;
+      const withBots = (document.getElementById('create-room-bots') as HTMLInputElement).checked;
+
+      if (!name || !roomName) {
+        statusMsg.innerText = 'Nombre y Sala son obligatorios.';
+        return;
+      }
+
+      statusMsg.innerText = 'Creando sala...';
+      
+      const socket = io('http://localhost:3000');
+      
+      socket.on('connect', () => {
+        socket.emit('create_room', { roomName, password, withBots }, (res: any) => {
+          if (res.success) {
+            socket.emit('join_room', { name, roomName, password }, (joinRes: any) => {
+              if (joinRes.success) {
+                this.socket = socket;
+                this.showWaitingRoomUI(joinRes, roomName);
+              } else {
+                statusMsg.innerText = joinRes.message;
+                socket.disconnect();
+              }
+            });
+          } else {
+            statusMsg.innerText = res.message;
+            socket.disconnect();
+          }
+        });
+      });
+
+      socket.on('connect_error', () => {
+        statusMsg.innerText = 'Error al conectar al servidor.';
+      });
+    });
+
+    // Submit Join
+    document.getElementById('btn-submit-join')!.addEventListener('click', () => {
+      const name = (document.getElementById('join-player-name') as HTMLInputElement).value.trim();
+      const roomName = (document.getElementById('join-room-name') as HTMLInputElement).value.trim();
+      const password = (document.getElementById('join-room-pass') as HTMLInputElement).value;
+
+      if (!name || !roomName) {
+        statusMsg.innerText = 'Nombre y Sala son obligatorios.';
+        return;
+      }
+
+      statusMsg.innerText = 'Conectando a sala...';
+      
+      const socket = io('http://localhost:3000');
+      
+      socket.on('connect', () => {
+        socket.emit('join_room', { name, roomName, password }, (res: any) => {
+          if (res.success) {
+            this.socket = socket;
+            this.showWaitingRoomUI(res, roomName);
+          } else {
+            statusMsg.innerText = res.message;
+            socket.disconnect();
+          }
+        });
+      });
+
+      socket.on('connect_error', () => {
+        statusMsg.innerText = 'Error al conectar al servidor.';
+      });
+    });
+  }
+
+  private showWaitingRoomUI(joinRes: any, roomName: string): void {
+    const card = document.getElementById('mp-lobby-card')!;
+    const socket = this.socket!;
+    
+    let currentPlayers = joinRes.players;
+    let hostId = joinRes.hostId;
+    const withBots = joinRes.withBots;
+
+    const renderList = () => {
+      const listHtml = currentPlayers.map((p: any) => `
+        <li class="mp-player-item">
+          <span>${p.name} ${p.id === hostId ? '<span class="host">(Host)</span>' : ''}</span>
+          <span style="color:#81c784">${p.id === socket.id ? '(Tú)' : ''}</span>
+        </li>
+      `).join('');
+
+      card.innerHTML = `
+        <h3 class="mp-title">SALA DE ESPERA</h3>
+        <div style="font-size:12px; margin-bottom:10px; color:#81c784">SALA: <b>${roomName}</b></div>
+        <div style="font-size:11px; margin-bottom:15px; color:#aaa">MODO: ${withBots ? 'CON BOTS' : 'SIN BOTS'}</div>
+        
+        <label style="font-size:11px; color:#81c784; text-align:left; display:block;">JUGADORES EN LA SALA:</label>
+        <ul class="mp-player-list">
+          ${listHtml}
+        </ul>
+
+        <div class="mp-status-msg" id="mp-waiting-msg">
+          ${socket.id === hostId ? '¡Eres el Host! Presiona Iniciar para jugar.' : 'Esperando que el Host inicie la partida...'}
+        </div>
+
+        ${socket.id === hostId ? '<button class="mp-btn" id="btn-mp-start">INICIAR JUEGO</button>' : ''}
+        <button class="mp-btn mp-btn-cancel" id="btn-mp-leave">SALIR DE LA SALA</button>
+      `;
+
+      // Start game
+      if (socket.id === hostId) {
+        document.getElementById('btn-mp-start')!.addEventListener('click', () => {
+          socket.emit('start_game');
+        });
+      }
+
+      // Leave room
+      document.getElementById('btn-mp-leave')!.addEventListener('click', () => {
+        socket.disconnect();
+        this.socket = null;
+        document.getElementById('mp-lobby-overlay')?.remove();
+        this.showMultiplayerLobby();
+      });
+    };
+
+    renderList();
+
+    // Sockets events
+    socket.on('player_joined', (newPlayer: any) => {
+      currentPlayers.push(newPlayer);
+      renderList();
+    });
+
+    socket.on('player_left', (leftId: string) => {
+      currentPlayers = currentPlayers.filter((p: any) => p.id !== leftId);
+      renderList();
+    });
+
+    socket.on('host_changed', (newHostId: string) => {
+      hostId = newHostId;
+      renderList();
+    });
+
+    socket.on('game_started', (data: any) => {
+      // Clean up overlay DOM element
+      document.getElementById('mp-lobby-overlay')?.remove();
+      
+      // Stop and clean active menu scene
+      this.cameras.main.fadeOut(500, 0, 0, 0);
+      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+        this.scene.start('GameScene', {
+          isMultiplayer: true,
+          socket: socket,
+          roomId: joinRes.roomId,
+          players: data.players,
+          botPositions: data.botPositions,
+          withBots: data.withBots
+        });
+      });
+    });
+  }
 }
+export default MenuScene;

@@ -43,6 +43,11 @@ export class HUD {
   private logHistory: LogMessage[] = [];
   private maxLogs = 5;
 
+  // Hotbar visuals
+  private hotbarSlots: Phaser.GameObjects.Graphics[] = [];
+  private hotbarTexts: Phaser.GameObjects.Text[] = [];
+  private hotbarKeyLabels: Phaser.GameObjects.Text[] = [];
+
   constructor(scene: Phaser.Scene, player: Player) {
     this.scene = scene;
     this.player = player;
@@ -51,6 +56,7 @@ export class HUD {
     this.createObjectives();
     this.createPlayerPanel();
     this.createLogConsole();
+    this.createHotbar();
     this.setupEvents();
     
     // Set initial display states
@@ -362,6 +368,8 @@ export class HUD {
     for (let i = 0; i < this.maxLogs; i++) {
       this.logTexts[i].setPosition(20, bottomY - i * 18);
     }
+
+    this.drawHotbar(width, height);
   }
 
   public showStatusMessage(message: string): void {
@@ -372,6 +380,116 @@ export class HUD {
     return this.gameObjects;
   }
 
+  private createHotbar(): void {
+    const width = this.scene.cameras.main.width;
+    const height = this.scene.cameras.main.height;
+    this.drawHotbar(width, height);
+    
+    // Register listener for hotbar changes
+    gameEvents.on('hotbar_changed', (data: { slots: any[]; activeSlot: number }) => {
+      this.updateHotbarDisplay(data.slots, data.activeSlot);
+    });
+  }
+
+  private drawHotbar(width: number, height: number): void {
+    // Clear previous objects if any
+    this.hotbarSlots.forEach(s => s.destroy());
+    this.hotbarTexts.forEach(t => t.destroy());
+    this.hotbarKeyLabels.forEach(k => k.destroy());
+    this.hotbarSlots = [];
+    this.hotbarTexts = [];
+    this.hotbarKeyLabels = [];
+
+    const slotSize = 46;
+    const spacing = 8;
+    const startX = width / 2 - (3 * slotSize + 2 * spacing) / 2;
+    const y = height - 65;
+
+    const slots = this.player.getHotbar ? this.player.getHotbar() : [null, null, null];
+    const activeSlot = this.player.getActiveSlot ? this.player.getActiveSlot() : 0;
+
+    for (let i = 0; i < 3; i++) {
+      const sx = startX + i * (slotSize + spacing);
+      
+      // Graphics for the slot container
+      const slotBg = this.scene.add.graphics().setScrollFactor(0).setDepth(9999);
+      this.hotbarSlots.push(slotBg);
+      this.gameObjects.push(slotBg);
+
+      // Weapon text label inside the slot
+      const wepText = this.scene.add.text(sx + slotSize / 2, y + slotSize / 2, '', {
+        fontFamily: 'monospace',
+        fontSize: '9px',
+        color: '#ffffff',
+        fontStyle: 'bold',
+        align: 'center'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(10000);
+      this.hotbarTexts.push(wepText);
+      this.gameObjects.push(wepText);
+
+      // Hotkey label [1], [2], [3]
+      const keyLabel = this.scene.add.text(sx + 5, y + 4, `[${i + 1}]`, {
+        fontFamily: 'monospace',
+        fontSize: '8px',
+        color: '#aaaaaa'
+      }).setScrollFactor(0).setDepth(10000);
+      this.hotbarKeyLabels.push(keyLabel);
+      this.gameObjects.push(keyLabel);
+      
+      // Make slots interactive so the player can click them to switch!
+      const zone = this.scene.add.zone(sx, y, slotSize, slotSize).setOrigin(0).setInteractive({ useHandCursor: true });
+      zone.setScrollFactor(0).setDepth(10001);
+      zone.on('pointerdown', () => {
+        if (this.player.isAlive()) {
+          this.player.switchSlot(i, this.scene.time.now);
+        }
+      });
+      this.gameObjects.push(zone);
+    }
+
+    this.updateHotbarDisplay(slots, activeSlot);
+  }
+
+  private updateHotbarDisplay(slots: any[], activeSlot: number): void {
+    const slotSize = 46;
+    const spacing = 8;
+    const startX = this.scene.cameras.main.width / 2 - (3 * slotSize + 2 * spacing) / 2;
+    const y = this.scene.cameras.main.height - 65;
+
+    for (let i = 0; i < 3; i++) {
+      const sx = startX + i * (slotSize + spacing);
+      const slotBg = this.hotbarSlots[i];
+      const wepText = this.hotbarTexts[i];
+      const isActive = i === activeSlot;
+
+      if (!slotBg) continue;
+
+      slotBg.clear();
+      // Background slot color
+      slotBg.fillStyle(isActive ? 0x3e2723 : 0x000000, 0.6);
+      slotBg.fillRoundedRect(sx, y, slotSize, slotSize, 6);
+      
+      // Border outline
+      slotBg.lineStyle(2, isActive ? 0xffeb3b : 0x5d4037, 1); // Gold if active, brown if not
+      slotBg.strokeRoundedRect(sx, y, slotSize, slotSize, 6);
+
+      const slot = slots[i];
+      if (slot) {
+        if (slot.type === 'weapon' && slot.weaponStats) {
+          wepText.setText(slot.weaponStats.name.toUpperCase());
+          wepText.setColor('#ffeb3b');
+        } else if (slot.type === 'consumable') {
+          const label = slot.itemType === 'medkit' ? 'BOTIQUÍN' : 'ESCUDO';
+          wepText.setText(label);
+          wepText.setColor('#81c784');
+        }
+      } else {
+        wepText.setText('VACÍO');
+        wepText.setColor('#555555');
+      }
+    }
+  }
+
   public destroy(): void {
     // Remove listeners to avoid leaks
     gameEvents.off(GAME_EVENTS.PLAYER_DAMAGED);
@@ -380,6 +498,7 @@ export class HUD {
     gameEvents.off(GAME_EVENTS.ITEM_PICKED);
     gameEvents.off(GAME_EVENTS.ALLIANCE_CREATED);
     gameEvents.off(GAME_EVENTS.LOG_ADDED);
+    gameEvents.off('hotbar_changed');
 
     this.gameObjects.forEach(obj => obj.destroy());
     this.logTexts.forEach(obj => obj.destroy());
