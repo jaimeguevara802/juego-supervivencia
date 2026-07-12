@@ -24,12 +24,36 @@ export class SpawnSystem {
     return new Player(scene, x, y);
   }
 
+
   // Spawn bots in specific safe positions
   public static spawnBots(scene: Phaser.Scene, positions: { x: number; y: number }[]): Bot[] {
     const botsList: Bot[] = [];
+    const difficulty = localStorage.getItem('game_difficulty') || 'normal';
+
     BOTS_CONFIG.forEach((botConf, index) => {
       const pos = positions[index] || { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
-      const bot = new Bot(scene, pos.x, pos.y, botConf);
+
+      let isJuggernaut = false;
+      if (difficulty === 'hard') {
+        isJuggernaut = Math.random() < 0.10;
+      } else if (difficulty === 'normal') {
+        isJuggernaut = Math.random() < 0.01;
+      } else {
+        isJuggernaut = false;
+      }
+
+      let chosenPersonality: any = 'normal';
+      if (isJuggernaut) {
+        chosenPersonality = 'juggernaut';
+      } else {
+        const personalities: any[] = ['intrepido', 'timido', 'normal', 'amiguero'];
+        chosenPersonality = personalities[Math.floor(Math.random() * personalities.length)];
+      }
+
+      const bot = new Bot(scene, pos.x, pos.y, {
+        ...botConf,
+        personality: chosenPersonality
+      });
       botsList.push(bot);
     });
     return botsList;

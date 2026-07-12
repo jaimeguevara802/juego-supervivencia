@@ -86,9 +86,11 @@ export class StartOverlay {
         color: '#ffeb3b'
       }).setOrigin(0.5).setDepth(20004);
 
-      const zone = this.scene.add.zone(width / 2 - 180, by, 360, 58).setOrigin(0).setInteractive({ useHandCursor: true });
-      zone.setDepth(20005);
 
+      const zone = this.scene.add.zone(width / 2 - 180, by, 360, 58).setOrigin(0);
+      zone.setInteractive(new Phaser.Geom.Rectangle(0, 0, 360, 58), Phaser.Geom.Rectangle.Contains);
+      if (zone.input) zone.input.cursor = 'pointer';
+      zone.setDepth(20005);
       tempObjects.push(btnBg, btnLabel, btnDesc, zone);
 
       zone.on('pointerover', () => {

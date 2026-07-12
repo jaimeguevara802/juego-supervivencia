@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { Bot } from './Bot';
+import { Player } from './Player';
 import { HELPER_CONFIG, GAME_EVENTS } from '../game/constants';
 import { gameEvents } from '../game/events';
 import { getDistance } from '../utils/math';
@@ -11,15 +12,20 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
   private lastAttackTime: number = 0;
   private lifespanTimer!: Phaser.Time.TimerEvent;
   
-  private target: Bot | null = null;
+  private target: Player | Bot | null = null;
+  private owner: Player | Bot;
 
   // Health system for Helper
-  private hp: number = 40;
+  public hp: number = 40;
   private healthBarBg!: Phaser.GameObjects.Graphics;
   private healthBarFill!: Phaser.GameObjects.Graphics;
 
-  constructor(scene: Phaser.Scene, x: number, y: number) {
+  constructor(scene: Phaser.Scene, x: number, y: number, owner?: Player | Bot) {
     super(scene, x, y, 'firulais');
+
+    // Default owner is the local player if not specified
+    const gameScene = scene as any;
+    this.owner = owner || gameScene.player;
 
     this.speed = HELPER_CONFIG.speed;
     this.damage = HELPER_CONFIG.damage;
@@ -60,11 +66,13 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
       ease: 'Sine.easeInOut'
     });
 
-    // Little spawn particles
+    // Spawn smoke puff
     this.createSpawnParticles();
 
+    // Custom log depending on owner
+    const isPlayerOwned = this.owner === gameScene.player;
     gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
-      text: '¡Firulais apareció para ayudarte!',
+      text: isPlayerOwned ? '¡Firulais apareció para ayudarte!' : `¡${(this.owner as Bot).getBotName()} invocó un perro ayudante!`,
       type: 'system',
       timestamp: scene.time.now
     });
@@ -77,7 +85,6 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
   }
 
   private createSpawnParticles(): void {
-    // Generate puff of smoke on spawn
     const graphics = this.scene.add.graphics();
     graphics.fillStyle(0xffffff, 0.6);
     graphics.fillCircle(4, 4, 4);
@@ -109,7 +116,7 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
     this.healthBarBg.fillRect(bx, by, bw, bh);
 
     const ratio = this.hp / 40;
-    this.healthBarFill.fillStyle(0xe53935, 1); // red
+    this.healthBarFill.fillStyle(0xe53935, 1);
     this.healthBarFill.fillRect(bx, by, bw * ratio, bh);
   }
 
@@ -118,7 +125,6 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
     this.hp = Math.max(0, this.hp - amount);
     this.drawHealthBar();
 
-    // Floating damage text
     const dText = this.scene.add.text(this.x, this.y - 20, `-${amount}`, {
       fontFamily: 'monospace',
       fontSize: '11px',
@@ -135,9 +141,8 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
       onComplete: () => dText.destroy()
     });
 
-    // Notify multiplayer server if multiplayer mode is active (handled in GameScene)
     gameEvents.emit('helper_damaged_local', {
-      id: this.lifespanTimer.delay.toString(), // or we can use another ID identifier
+      id: this.lifespanTimer.delay.toString(),
       hp: this.hp,
       damage: amount,
       attacker: attackerName
@@ -145,7 +150,7 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
 
     if (this.hp <= 0) {
       gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
-        text: `Firulais fue derrotado por ${attackerName}.`,
+        text: `El perro ayudante de ${this.owner instanceof Player ? 'Pedro' : (this.owner as Bot).getBotName()} fue derrotado por ${attackerName}.`,
         type: 'combat',
         timestamp: this.scene.time.now
       });
@@ -153,37 +158,54 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  // Update dog AI tracking and attack behaviors
   public updateHelper(time: number, bots: Bot[]): void {
     if (!this.active) return;
 
-    const aliveBots = bots.filter(b => b.isAlive() && !b.isAlliedWithPlayer());
-    
-    if (aliveBots.length === 0) {
-      // No targets, wander or stay idle
+    const gameScene = this.scene as any;
+    const player = gameScene.player;
+
+    // Filter potential targets based on ownership
+    let potentialTargets: (Player | Bot)[] = [];
+
+    if (this.owner === player) {
+      // Owned by player: attacks enemy bots
+      potentialTargets = bots.filter(b => b.active && b.isAlive() && !b.isAlliedWithPlayer());
+    } else {
+      // Owned by bot: attacks player and rival bots
+      if (player.isAlive()) {
+        potentialTargets.push(player);
+      }
+      bots.forEach((b) => {
+        if (b.active && b.isAlive() && b !== this.owner) {
+          const ownerBot = this.owner as Bot;
+          if (ownerBot.isAlliedWithBot(b)) return;
+          potentialTargets.push(b);
+        }
+      });
+    }
+
+    if (potentialTargets.length === 0) {
       this.setVelocity(0);
       return;
     }
 
-    // 1. Target selection: Find closest alive bot
-    let closestBot: Bot | null = null;
+    // Target closest target
+    let closestTarget: Player | Bot | null = null;
     let minDist = Infinity;
 
-    aliveBots.forEach((bot) => {
-      const dist = getDistance(this.x, this.y, bot.x, bot.y);
+    potentialTargets.forEach((t) => {
+      const dist = getDistance(this.x, this.y, t.x, t.y);
       if (dist < minDist) {
         minDist = dist;
-        closestBot = bot;
+        closestTarget = t;
       }
     });
 
-    this.target = closestBot;
+    this.target = closestTarget;
 
     if (this.target) {
-      // 2. Move towards target
       this.scene.physics.moveToObject(this, this.target, this.speed);
       
-      // Face target direction
       const body = this.body as Phaser.Physics.Arcade.Body;
       if (body) {
         if (body.velocity.x > 5) {
@@ -193,7 +215,6 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
         }
       }
 
-      // 3. Attack if close enough
       const attackRange = 36;
       if (minDist <= attackRange && time - this.lastAttackTime >= this.attackCooldown) {
         this.lastAttackTime = time;
@@ -202,8 +223,7 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  private attackTarget(bot: Bot): void {
-    // Attack animation jump
+  private attackTarget(target: Player | Bot): void {
     const originalY = this.y;
     this.scene.tweens.add({
       targets: this,
@@ -212,11 +232,11 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
       yoyo: true,
       ease: 'Quad.easeOut',
       onComplete: () => {
-        if (bot.active && bot.isAlive()) {
-          bot.takeDamage(this.damage, `Firulais`);
+        if (target.active && target.isAlive()) {
+          const ownerName = this.owner instanceof Player ? 'Firulais' : `${(this.owner as Bot).getBotName()}'s Dog`;
+          target.takeDamage(this.damage, ownerName);
           
-          // Small bite indicator
-          const biteFlash = this.scene.add.circle(bot.x, bot.y, 10, 0xff5722, 0.7);
+          const biteFlash = this.scene.add.circle(target.x, target.y, 10, 0xff5722, 0.7);
           this.scene.tweens.add({
             targets: biteFlash,
             scale: 1.8,
@@ -231,15 +251,7 @@ export class Helper extends Phaser.Physics.Arcade.Sprite {
 
   public dismiss(): void {
     if (!this.active) return;
-    
-    // Smoke particles on exit
     this.createSpawnParticles();
-
-    gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
-      text: 'Firulais se fue a buscar snacks.',
-      type: 'system',
-      timestamp: this.scene.time.now
-    });
 
     this.lifespanTimer.destroy();
     if (this.healthBarBg) this.healthBarBg.destroy();

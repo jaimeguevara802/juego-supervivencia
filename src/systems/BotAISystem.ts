@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Bot } from '../entities/Bot';
 import { Player } from '../entities/Player';
 import { Item } from '../entities/Item';
+import { Helper } from '../entities/Helper';
 import { CombatSystem } from './CombatSystem';
 import { getDistance } from '../utils/math';
 import { WORLD_WIDTH, WORLD_HEIGHT } from '../game/constants';
@@ -97,6 +98,36 @@ export class BotAISystem {
       return;
     }
 
+    // 1.5. TIMID FLEE LOGIC
+    if (bot.personality === 'timido') {
+      let closestThreat: any = null;
+      let minThreatDist = 180;
+
+      if (player.isAlive()) {
+        const dist = getDistance(bot.x, bot.y, player.x, player.y);
+        if (dist < minThreatDist) {
+          minThreatDist = dist;
+          closestThreat = player;
+        }
+      }
+
+      allBots.forEach((other) => {
+        if (other !== bot && other.isAlive()) {
+          const dist = getDistance(bot.x, bot.y, other.x, other.y);
+          if (dist < minThreatDist) {
+            minThreatDist = dist;
+            closestThreat = other;
+          }
+        }
+      });
+
+      if (closestThreat) {
+        bot.setBotState('flee');
+        bot.setTarget(closestThreat);
+        return;
+      }
+    }
+
     // 2. DEFEND AGAINST HOSTILE HELPER (DOG)
     const helpers = (scene as any).helpers;
     if (helpers && !bot.isAlliedWithPlayer()) {
@@ -121,7 +152,7 @@ export class BotAISystem {
     }
 
     // 3. LOW HEALTH RETREAT / HEAL SEARCH
-    if (myHpRatio < 0.35) {
+    if (myHpRatio < 0.35 && bot.personality !== 'timido') {
       // Find nearest medkit
       const medkits = items.filter(item => !item.isPicked && item.itemType === 'medkit');
       if (medkits.length > 0) {
@@ -145,7 +176,7 @@ export class BotAISystem {
     }
 
     // 4. WEAPON SEARCH (If bot is weaponless, search nearby weapon drops)
-    if (!bot.getWeapon()) {
+    if (!bot.getWeapon() && bot.personality !== 'timido') {
       const weapons = items.filter(item => !item.isPicked && item.itemType !== 'medkit' && item.itemType !== 'crate');
       if (weapons.length > 0) {
         let closestWep: Item | null = null;
@@ -168,7 +199,7 @@ export class BotAISystem {
     }
 
     // 5. CHASE PLAYER
-    if (player.isAlive()) {
+    if (player.isAlive() && bot.personality !== 'timido') {
       const distToPlayer = getDistance(bot.x, bot.y, player.x, player.y);
       if (distToPlayer < 170) {
         bot.setBotState('chase_player');
@@ -196,7 +227,7 @@ export class BotAISystem {
       }
     });
 
-    if (closestBotTarget) {
+    if (closestBotTarget && bot.personality !== 'timido') {
       bot.setBotState('chase_bot');
       bot.setTarget(closestBotTarget);
       return;
@@ -219,18 +250,22 @@ export class BotAISystem {
     const attackRange = bot.getAttackRange();
 
     if (state === 'wander') {
-      // Pick a random point if currently stationary or timer expires
-      const distToWander = getDistance(bot.x, bot.y, bot.wanderX, bot.wanderY);
-      if (distToWander < 20 || (bot.wanderX === 0 && bot.wanderY === 0)) {
-        bot.wanderX = bot.x + Phaser.Math.Between(-150, 150);
-        bot.wanderY = bot.y + Phaser.Math.Between(-150, 150);
+      if (bot.personality === 'intrepido' || bot.personality === 'juggernaut') {
+        const distToWander = getDistance(bot.x, bot.y, bot.wanderX, bot.wanderY);
+        if (distToWander < 40 || (bot.wanderX === 0 && bot.wanderY === 0)) {
+          bot.wanderX = WORLD_WIDTH / 2 + Phaser.Math.Between(-100, 100);
+          bot.wanderY = WORLD_HEIGHT / 2 + Phaser.Math.Between(-100, 100);
+        }
+      } else {
+        const distToWander = getDistance(bot.x, bot.y, bot.wanderX, bot.wanderY);
+        if (distToWander < 20 || (bot.wanderX === 0 && bot.wanderY === 0)) {
+          bot.wanderX = bot.x + Phaser.Math.Between(-150, 150);
+          bot.wanderY = bot.y + Phaser.Math.Between(-150, 150);
 
-        // Keep inside bounds
-        bot.wanderX = Phaser.Math.Clamp(bot.wanderX, 50, WORLD_WIDTH - 50);
-        bot.wanderY = Phaser.Math.Clamp(bot.wanderY, 50, WORLD_HEIGHT - 50);
+          bot.wanderX = Phaser.Math.Clamp(bot.wanderX, 50, WORLD_WIDTH - 50);
+          bot.wanderY = Phaser.Math.Clamp(bot.wanderY, 50, WORLD_HEIGHT - 50);
+        }
       }
-
-      // Move toward wander point
       scene.physics.moveTo(bot, bot.wanderX, bot.wanderY, speed * 0.75);
     } 
     
@@ -238,7 +273,25 @@ export class BotAISystem {
       scene.physics.moveToObject(bot, target, speed);
     } 
     
+    else if (state === 'flee' && target && target.active) {
+      const angle = Phaser.Math.Angle.Between(target.x, target.y, bot.x, bot.y);
+      const tx = Phaser.Math.Clamp(bot.x + Math.cos(angle) * 150, 50, WORLD_WIDTH - 50);
+      const ty = Phaser.Math.Clamp(bot.y + Math.sin(angle) * 150, 50, WORLD_HEIGHT - 50);
+      scene.physics.moveTo(bot, tx, ty, speed);
+    }
+
     else if (state === 'chase_player' && target && target.isAlive()) {
+      if (bot.personality === 'intrepido') {
+        const botAny = bot as any;
+        if (!botAny.nextHelperTime || time > botAny.nextHelperTime) {
+          botAny.nextHelperTime = time + 20000;
+          const rx = bot.x + Phaser.Math.Between(-20, 20);
+          const ry = bot.y + Phaser.Math.Between(-20, 20);
+          const dog = new Helper(scene, rx, ry, bot);
+          (scene as any).helpers.add(dog);
+        }
+      }
+
       const dist = getDistance(bot.x, bot.y, target.x, target.y);
       if (dist <= attackRange) {
         bot.setVelocity(0);
@@ -249,6 +302,17 @@ export class BotAISystem {
     } 
     
     else if (state === 'chase_bot' && target && target.active && target.isAlive()) {
+      if (bot.personality === 'intrepido') {
+        const botAny = bot as any;
+        if (!botAny.nextHelperTime || time > botAny.nextHelperTime) {
+          botAny.nextHelperTime = time + 20000;
+          const rx = bot.x + Phaser.Math.Between(-20, 20);
+          const ry = bot.y + Phaser.Math.Between(-20, 20);
+          const dog = new Helper(scene, rx, ry, bot);
+          (scene as any).helpers.add(dog);
+        }
+      }
+
       const dist = getDistance(bot.x, bot.y, target.x, target.y);
       if (dist <= attackRange) {
         bot.setVelocity(0);
@@ -262,10 +326,9 @@ export class BotAISystem {
       const dist = getDistance(bot.x, bot.y, target.x, target.y);
       if (dist <= attackRange) {
         bot.setVelocity(0);
-        // Direct attack helper
         if (time >= bot.getAttackCooldownUntil()) {
           bot.triggerAttack(time);
-          target.takeDamage(bot.getBaseDamage(), bot.name);
+          target.takeDamage(bot.getBaseDamage(), bot.getBotName());
           CombatSystem.drawSlashEffect(scene, bot.x, bot.y, target.x, target.y);
         }
       } else {
@@ -292,11 +355,10 @@ export class BotAISystem {
       }
     } 
     
+
     else {
       bot.setVelocity(0);
     }
-
-    // Slide along walls/obstacles when blocked to prevent getting stuck (For all states!)
     const body = bot.body as Phaser.Physics.Arcade.Body;
     if (body) {
       if (body.blocked.left || body.blocked.right || body.blocked.up || body.blocked.down) {

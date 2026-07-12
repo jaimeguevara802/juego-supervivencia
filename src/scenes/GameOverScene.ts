@@ -158,7 +158,8 @@ export class GameOverScene extends Phaser.Scene {
             roomId: data.roomId,
             players: data.players,
             botPositions: data.botPositions,
-            withBots: data.withBots
+            withBots: data.withBots,
+            difficulty: data.difficulty || 'normal'
           });
         });
       });

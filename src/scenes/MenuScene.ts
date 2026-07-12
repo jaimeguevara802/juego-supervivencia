@@ -82,15 +82,53 @@ export class MenuScene extends Phaser.Scene {
       playButton.setColor('#ffffff');
     });
 
-    playButton.on('pointerdown', () => {
-      // Transition out
-      this.cameras.main.fadeOut(500, 0, 0, 0);
-      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-        this.scene.start('GameScene', { isMultiplayer: false });
-      });
-    });
 
-    // 4. Multiplayer Button
+    playButton.on('pointerdown', () => {
+      const dialog = document.createElement('div');
+      dialog.id = 'difficulty-popup';
+      dialog.style.cssText = `
+        position: absolute;
+        top: 50%; left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(26, 26, 26, 0.95);
+        border: 2px solid #4caf50;
+        border-radius: 16px;
+        padding: 24px;
+        width: 320px;
+        text-align: center;
+        z-index: 100005;
+        font-family: monospace, sans-serif;
+        color: #fff;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.7);
+        backdrop-filter: blur(8px);
+      `;
+      dialog.innerHTML = `
+        <h3 style="margin-top:0; color:#4caf50; font-size:18px; letter-spacing:1px; margin-bottom:15px;">DIFICULTAD</h3>
+        <p style="font-size:12px; line-height:1.5; color:#aaa; margin-bottom:20px;">Selecciona la dificultad de la partida local:</p>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          <button id="diff-easy" style="padding:10px; background:#4cb050; border:none; border-radius:8px; color:#fff; font-family:inherit; font-weight:bold; cursor:pointer; font-size:13px; transition: 0.2s;">FÁCIL (Sin Juggernauts, Bots -20% HP)</button>
+          <button id="diff-normal" style="padding:10px; background:#ff9800; border:none; border-radius:8px; color:#fff; font-family:inherit; font-weight:bold; cursor:pointer; font-size:13px; transition: 0.2s;">NORMAL (Estándar)</button>
+          <button id="diff-hard" style="padding:10px; background:#e53935; border:none; border-radius:8px; color:#fff; font-family:inherit; font-weight:bold; cursor:pointer; font-size:13px; transition: 0.2s;">DIFÍCIL (+10% Velocidad, Juggernauts)</button>
+        </div>
+        <button id="diff-cancel" style="margin-top:16px; padding:6px 12px; background:none; border:1px solid #777; border-radius:6px; color:#aaa; font-family:inherit; cursor:pointer; font-size:11px;">Cancelar</button>
+      `;
+      document.body.appendChild(dialog);
+
+      const selectDifficulty = (diff: string) => {
+        localStorage.setItem('game_difficulty', diff);
+        dialog.remove();
+        
+        this.cameras.main.fadeOut(500, 0, 0, 0);
+        this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+          this.scene.start('GameScene', { isMultiplayer: false });
+        });
+      };
+
+      document.getElementById('diff-easy')!.addEventListener('click', () => selectDifficulty('easy'));
+      document.getElementById('diff-normal')!.addEventListener('click', () => selectDifficulty('normal'));
+      document.getElementById('diff-hard')!.addEventListener('click', () => selectDifficulty('hard'));
+      document.getElementById('diff-cancel')!.addEventListener('click', () => dialog.remove());
+    });
     const mpBtnBg = this.add.graphics();
     mpBtnBg.fillStyle(0x1976d2, 1); // blue
     mpBtnBg.fillRoundedRect(width / 2 - 120, height / 2 - 24, 240, 44, 12);
@@ -353,6 +391,13 @@ export class MenuScene extends Phaser.Scene {
             <input type="checkbox" class="mp-checkbox" id="create-room-bots" checked>
             <span>Incluir Bots en la partida</span>
           </div>
+          <div class="mp-form-group" style="margin-top:10px;">
+            <label>DIFICULTAD BOTS</label>
+            <select class="mp-input" id="create-room-difficulty" style="background:#333; color:#fff; border:1px solid #555; height:34px; padding:0 8px; border-radius:6px; font-family:inherit;">
+              <option value="easy">Fácil (Bots 80 HP)</option>
+              <option value="normal" selected>Normal</option>
+              <option value="hard">Difícil (+10% Velocidad, Juggernauts)</option>
+            </select>
           <button class="mp-btn" id="btn-submit-create">CREAR Y ENTRAR</button>
         </div>
 
@@ -398,6 +443,7 @@ export class MenuScene extends Phaser.Scene {
       const roomName = (document.getElementById('create-room-name') as HTMLInputElement).value.trim();
       const password = (document.getElementById('create-room-pass') as HTMLInputElement).value;
       const withBots = (document.getElementById('create-room-bots') as HTMLInputElement).checked;
+      const difficulty = (document.getElementById('create-room-difficulty') as HTMLSelectElement).value;
 
       if (!name || !roomName) {
         statusMsg.innerText = 'Nombre y Sala son obligatorios.';
@@ -409,7 +455,7 @@ export class MenuScene extends Phaser.Scene {
       const socket = io('http://localhost:3000');
       
       socket.on('connect', () => {
-        socket.emit('create_room', { roomName, password, withBots }, (res: any) => {
+        socket.emit('create_room', { roomName, password, withBots, difficulty }, (res: any) => {
           if (res.success) {
             socket.emit('join_room', { name, roomName, password }, (joinRes: any) => {
               if (joinRes.success) {
@@ -546,7 +592,8 @@ export class MenuScene extends Phaser.Scene {
           roomId: joinRes.roomId,
           players: data.players,
           botPositions: data.botPositions,
-          withBots: data.withBots
+          withBots: data.withBots,
+          difficulty: data.difficulty || 'normal'
         });
       });
     });

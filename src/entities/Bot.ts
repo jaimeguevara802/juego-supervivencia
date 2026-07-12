@@ -1,23 +1,25 @@
 import Phaser from 'phaser';
-import type { BotState, WeaponStats } from '../game/types';
+import type { BotState, WeaponStats, BotPersonality } from '../game/types';
 import { Weapon } from './Weapon';
 import { Item } from './Item';
 import { BOT_STATS, GAME_EVENTS } from '../game/constants';
 import { gameEvents } from '../game/events';
 
 export class Bot extends Phaser.Physics.Arcade.Sprite {
-  private botId: string;
+  public personality: BotPersonality = 'normal';
+  public regenerationsLeft: number = 0;
+
+    private botId: string;
   private botName: string;
   private colorHex: number;
   private colorName: string;
   private invincibleUntil: number = 0;
-  
   private shieldCharges: number = 1;
+
   private maxShieldCharges: number = 1;
   private lastHitTime: number = 0;
   private lastRegenTime: number = 0;
   private shieldGlow: Phaser.GameObjects.Arc | null = null;
-
   private hp: number;
   private maxHp: number;
   private speed: number;
@@ -50,7 +52,8 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
   public wanderX: number = 0;
   public wanderY: number = 0;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, config: { name: string; colorHex: number; colorName: string }) {
+
+  constructor(scene: Phaser.Scene, x: number, y: number, config: { name: string; colorHex: number; colorName: string; personality?: BotPersonality }) {
     // Determine texture key based on config
     const textureKey = `bot_${config.name.replace(/\s+/g, '_')}`;
     super(scene, x, y, textureKey);
@@ -59,13 +62,47 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
     this.botName = config.name;
     this.colorHex = config.colorHex;
     this.colorName = config.colorName;
+    this.personality = config.personality || 'normal';
+
+    const difficulty = localStorage.getItem('game_difficulty') || 'normal';
 
     // Base statistics
-    this.hp = BOT_STATS.hp;
-    this.maxHp = BOT_STATS.hp;
-    this.speed = Phaser.Math.Between(BOT_STATS.minSpeed, BOT_STATS.maxSpeed);
+    let baseHp = BOT_STATS.hp;
+    if (difficulty === 'easy') {
+      baseHp = 80;
+    }
+
+    this.hp = baseHp;
+    this.maxHp = baseHp;
+    
+    let baseSpeed = Phaser.Math.Between(BOT_STATS.minSpeed, BOT_STATS.maxSpeed);
+    if (difficulty === 'hard') {
+      baseSpeed = Math.floor(baseSpeed * 1.10);
+    }
+    this.speed = baseSpeed;
+
     this.baseDamage = BOT_STATS.baseDamage;
     this.attackRange = BOT_STATS.attackRange;
+
+    // Juggernaut overrides
+    if (this.personality === 'juggernaut') {
+      this.regenerationsLeft = 2;
+      this.hp = 100;
+      this.maxHp = 100;
+      this.baseDamage = BOT_STATS.baseDamage * 3;
+      this.speed = Math.floor(baseSpeed * 0.95);
+      
+      // Auto-equip Axe
+      const axeStats = {
+        name: 'Hacha de Mano',
+        damage: 18,
+        range: 75,
+        cooldown: 800,
+        type: 'axe' as any
+      };
+      this.equipWeapon(axeStats);
+      this.setTint(0xff5555);
+    }
 
     // Add to scene and physics
     scene.add.existing(this);
@@ -81,16 +118,15 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
     this.setDepth(y);
 
     // Create Name Label
-    this.nameLabel = scene.add.text(x, y - 26, this.botName, {
+    const labelText = this.personality === 'juggernaut' ? `${this.botName} [JUGGERNAUT]` : this.botName;
+    this.nameLabel = scene.add.text(x, y - 26, labelText, {
       fontFamily: 'monospace',
       fontSize: '11px',
-      color: '#ffffff',
+      color: this.personality === 'juggernaut' ? '#ff3d00' : '#ffffff',
       stroke: '#000000',
       strokeThickness: 3
     }).setOrigin(0.5);
     this.nameLabel.setDepth(10000); // always on top
-
-    // Create Alliance Icon
     this.allianceIndicator = scene.add.text(x, y - 38, '💚 Amigo', {
       fontFamily: 'monospace',
       fontSize: '10px',
@@ -250,6 +286,9 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
     this.setTint(0xff8a80);
     this.scene.time.delayedCall(150, () => {
       this.clearTint();
+      if (this.personality === 'juggernaut') {
+        this.setTint(0xff5555);
+      }
     });
 
     // Spawn floating damage text
@@ -262,7 +301,35 @@ export class Bot extends Phaser.Physics.Arcade.Sprite {
     });
 
     if (this.hp <= 0) {
-      this.die(attackerName);
+      if (this.personality === 'juggernaut' && this.regenerationsLeft > 0) {
+        this.regenerationsLeft--;
+        this.hp = this.maxHp;
+        this.drawHealthBar();
+        this.drawSparks(0x4caf50); // green sparks
+        
+        const regenText = this.scene.add.text(this.x, this.y - 32, `¡REGENERADO!`, {
+          fontFamily: 'monospace, Arial Black',
+          fontSize: '12px',
+          color: '#4caf50',
+          stroke: '#000000',
+          strokeThickness: 3
+        }).setOrigin(0.5).setDepth(10005);
+        this.scene.tweens.add({
+          targets: regenText,
+          y: this.y - 64,
+          alpha: 0,
+          duration: 1000,
+          onComplete: () => regenText.destroy()
+        });
+
+        gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+          text: `¡${this.botName} (Juggernaut) se regeneró! (${this.regenerationsLeft} vidas restantes)`,
+          type: 'combat',
+          timestamp: time
+        });
+      } else {
+        this.die(attackerName);
+      }
     }
   }
 

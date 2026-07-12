@@ -20,7 +20,7 @@ io.on('connection', (socket) => {
 
   // 1. Create a room
   socket.on('create_room', (data, callback) => {
-    const { roomName, password, withBots } = data;
+    const { roomName, password, withBots, difficulty } = data;
     
     // Check if room name already exists
     for (const [id, room] of rooms.entries()) {
@@ -36,6 +36,7 @@ io.on('connection', (socket) => {
       name: roomName,
       password: password,
       withBots: !!withBots,
+      difficulty: difficulty || 'normal',
       hostId: socket.id,
       state: 'waiting', // waiting | playing
       players: [],      // array of { id, name, x, y, hp, shield, activeSlot, currentItemType, weaponStats, flipX, readyToRestart }
@@ -106,7 +107,8 @@ io.on('connection', (socket) => {
       roomId: currentRoomId, 
       players: targetRoom.players,
       hostId: targetRoom.hostId,
-      withBots: targetRoom.withBots
+      withBots: targetRoom.withBots,
+      difficulty: targetRoom.difficulty
     });
   });
 
@@ -151,7 +153,8 @@ io.on('connection', (socket) => {
     io.to(currentRoomId).emit('game_started', {
       players: room.players,
       botPositions: positions.slice(room.players.length),
-      withBots: room.withBots
+      withBots: room.withBots,
+      difficulty: room.difficulty
     });
   });
 
@@ -312,7 +315,8 @@ io.on('connection', (socket) => {
       io.to(currentRoomId).emit('game_started', {
         players: room.players,
         botPositions: positions.slice(room.players.length),
-        withBots: room.withBots
+        withBots: room.withBots,
+        difficulty: room.difficulty
       });
     } else {
       // Broadcast current votes

@@ -60,21 +60,40 @@ export class AllianceSystem {
         }
       });
 
-      // Grant Alliance
-      target.makeAlliance(ALLIANCE_CONFIG.duration);
-      player.allianceCooldown.trigger(time);
+      // Check if bot personality accepts alliance
+      let allianceAccepted = false;
+      const personality = (target as any).personality || 'normal';
 
-      gameEvents.emit(GAME_EVENTS.ALLIANCE_CREATED, {
-        bot: target,
-        duration: ALLIANCE_CONFIG.duration
-      });
+      if (personality === 'amiguero') {
+        allianceAccepted = true;
+      } else if (personality === 'normal') {
+        allianceAccepted = Phaser.Math.Between(1, 100) <= 45;
+      } else {
+        allianceAccepted = false;
+      }
 
-      gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
-        text: `Alianza temporal con ${target.getBotName()}.`,
-        type: 'alliance',
-        timestamp: time
-      });
-    } else {
+      if (allianceAccepted) {
+        target.makeAlliance(ALLIANCE_CONFIG.duration);
+        player.allianceCooldown.trigger(time);
+
+        gameEvents.emit(GAME_EVENTS.ALLIANCE_CREATED, {
+          bot: target,
+          duration: ALLIANCE_CONFIG.duration
+        });
+
+        gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+          text: `¡Alianza temporal con ${target.getBotName()}!`,
+          type: 'alliance',
+          timestamp: time
+        });
+      } else {
+        player.allianceCooldown.trigger(time);
+        gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
+          text: `${target.getBotName()} rechazó tu propuesta de alianza.`,
+          type: 'alliance',
+          timestamp: time
+        });
+      }
       gameEvents.emit(GAME_EVENTS.LOG_ADDED, {
         text: 'No hay nadie cerca para proponer alianza.',
         type: 'system',

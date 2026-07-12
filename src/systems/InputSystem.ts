@@ -39,9 +39,10 @@ export class InputSystem {
         slot3: Phaser.Input.Keyboard.KeyCodes.THREE
       }) as Record<string, Phaser.Input.Keyboard.Key>;
     }
-  }  private setupMobileControls(): void {
-    // Only display virtual joystick if device supports touch or screen is small
-    const isTouch = this.scene.sys.game.device.input.touch;
+  }
+
+  private setupMobileControls(): void {
+    const isTouch = this.scene.sys.game.device.input.touch || (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
     const isSmallScreen = window.innerWidth < 800;
 
     if (isTouch || isSmallScreen) {

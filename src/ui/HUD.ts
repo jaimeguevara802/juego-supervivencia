@@ -437,8 +437,11 @@ export class HUD {
       this.gameObjects.push(keyLabel);
       
       // Make slots interactive so the player can click them to switch!
-      const zone = this.scene.add.zone(sx, y, slotSize, slotSize).setOrigin(0).setInteractive({ useHandCursor: true });
+      const zone = this.scene.add.zone(sx, y, slotSize, slotSize).setOrigin(0);
+      zone.setInteractive(new Phaser.Geom.Rectangle(0, 0, slotSize, slotSize), Phaser.Geom.Rectangle.Contains);
+      if (zone.input) zone.input.cursor = 'pointer';
       zone.setScrollFactor(0).setDepth(10001);
+      
       zone.on('pointerdown', () => {
         if (this.player.isAlive()) {
           this.player.switchSlot(i, this.scene.time.now);

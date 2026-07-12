@@ -1,3 +1,4 @@
+
 export type BotState =
   | 'wander'
   | 'seek_item'
@@ -5,7 +6,11 @@ export type BotState =
   | 'chase_bot'
   | 'attack'
   | 'follow_ally'
-  | 'attack_enemy';
+  | 'attack_enemy'
+  | 'flee'
+  | 'chase_helper';
+
+export type BotPersonality = 'intrepido' | 'timido' | 'normal' | 'amiguero' | 'juggernaut';
 
 export type ItemType =
   | 'medkit'
@@ -14,6 +19,7 @@ export type ItemType =
   | 'axe'
   | 'slingshot'
   | 'pistol';
+
 export type SkillType = 'sprint' | 'shield' | 'push';
 
 export interface WeaponStats {

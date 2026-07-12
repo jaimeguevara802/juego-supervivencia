@@ -136,12 +136,14 @@ export class ActionButtons {
       }).setOrigin(0.5).setScrollFactor(0).setDepth(10001);
 
       // 3. Make text/graphics interactive
-      const zone = this.scene.add.zone(btn.x, btn.y, btn.w, btn.h).setOrigin(0).setInteractive({ useHandCursor: true });
+      const zone = this.scene.add.zone(btn.x, btn.y, btn.w, btn.h).setOrigin(0);
+      zone.setInteractive(new Phaser.Geom.Rectangle(0, 0, btn.w, btn.h), Phaser.Geom.Rectangle.Contains);
+      if (zone.input) zone.input.cursor = 'pointer';
       zone.setScrollFactor(0).setDepth(10002);
 
       zone.on('pointerdown', () => {
         if (!this.player.isAlive()) return;
-        this.drawButtonState(btn, true); // pressed state
+        this.drawButtonState(btn, true);
       });
 
       zone.on('pointerup', () => {

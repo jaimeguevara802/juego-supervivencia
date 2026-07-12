@@ -68,6 +68,7 @@ export class GameScene extends Phaser.Scene {
     super('GameScene');
   }
 
+
   init(data: any): void {
     this.bots = [];
     this.controlsLocked = true;
@@ -81,6 +82,7 @@ export class GameScene extends Phaser.Scene {
       this.withBots = !!data.withBots;
       this.startPlayersData = data.players || [];
       this.startBotPositions = data.botPositions || [];
+      localStorage.setItem('game_difficulty', data.difficulty || 'normal');
     } else {
       this.isMultiplayer = false;
       this.socket = null;

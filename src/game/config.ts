@@ -12,6 +12,9 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
   height: window.innerHeight,
   parent: 'game-container',
   backgroundColor: '#1b5e20',
+  input: {
+    activePointers: 4
+  },
   physics: {
     default: 'arcade',
     arcade: {
