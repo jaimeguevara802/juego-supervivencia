@@ -351,54 +351,28 @@ export class MenuScene extends Phaser.Scene {
     overlay.innerHTML = `
       <div class="mp-card" id="mp-lobby-card">
         <h3 class="mp-title">MODO MULTIJUGADOR</h3>
-        <div class="mp-tabs">
-          <button class="mp-tab active" id="tab-join">UNIRSE A SALA</button>
-          <button class="mp-tab" id="tab-create">CREAR SALA</button>
-        </div>
         
-        <!-- Join Room Form -->
-        <div id="form-join">
+        <div id="form-multiplayer">
           <div class="mp-form-group">
             <label>TU NOMBRE</label>
-            <input type="text" class="mp-input" id="join-player-name" placeholder="Ej: Pedro" value="Pedro">
+            <input type="text" class="mp-input" id="mp-player-name" placeholder="Ej: Pedro" value="Pedro">
           </div>
-          <div class="mp-form-group">
-            <label>NOMBRE DE LA SALA</label>
-            <input type="text" class="mp-input" id="join-room-name" placeholder="Ej: Supervivientes">
-          </div>
-          <div class="mp-form-group">
-            <label>CONTRASEÑA (OPCIONAL)</label>
-            <input type="password" class="mp-input" id="join-room-pass" placeholder="••••••••">
-          </div>
-          <button class="mp-btn" id="btn-submit-join">UNIRSE A LA SALA</button>
-        </div>
-
-        <!-- Create Room Form (Hidden initially) -->
-        <div id="form-create" style="display:none;">
-          <div class="mp-form-group">
-            <label>TU NOMBRE (HOST)</label>
-            <input type="text" class="mp-input" id="create-player-name" placeholder="Ej: Juan" value="Juan">
-          </div>
-          <div class="mp-form-group">
-            <label>NOMBRE DE LA SALA</label>
-            <input type="text" class="mp-input" id="create-room-name" placeholder="Ej: Supervivientes">
-          </div>
-          <div class="mp-form-group">
-            <label>CONTRASEÑA (OPCIONAL)</label>
-            <input type="password" class="mp-input" id="create-room-pass" placeholder="••••••••">
-          </div>
-          <div class="mp-checkbox-container">
-            <input type="checkbox" class="mp-checkbox" id="create-room-bots" checked>
+          
+          <div class="mp-checkbox-container" style="margin-top: 15px;">
+            <input type="checkbox" class="mp-checkbox" id="mp-include-bots" checked>
             <span>Incluir Bots en la partida</span>
           </div>
+          
           <div class="mp-form-group" style="margin-top:10px;">
             <label>DIFICULTAD BOTS</label>
-            <select class="mp-input" id="create-room-difficulty" style="background:#333; color:#fff; border:1px solid #555; height:34px; padding:0 8px; border-radius:6px; font-family:inherit;">
+            <select class="mp-input" id="mp-bots-difficulty" style="background:#333; color:#fff; border:1px solid #555; height:34px; padding:0 8px; border-radius:6px; font-family:inherit; width: 100%;">
               <option value="easy">Fácil (Bots 80 HP)</option>
               <option value="normal" selected>Normal</option>
               <option value="hard">Difícil (+10% Velocidad, Juggernauts)</option>
             </select>
-          <button class="mp-btn" id="btn-submit-create">CREAR Y ENTRAR</button>
+          </div>
+          
+          <button class="mp-btn" id="btn-submit-enter" style="margin-top: 20px;">ENTRAR A LA SALA</button>
         </div>
 
         <div class="mp-status-msg" id="mp-status-msg"></div>
@@ -407,27 +381,7 @@ export class MenuScene extends Phaser.Scene {
     `;
     document.body.appendChild(overlay);
 
-    const tabJoin = document.getElementById('tab-join')!;
-    const tabCreate = document.getElementById('tab-create')!;
-    const formJoin = document.getElementById('form-join')!;
-    const formCreate = document.getElementById('form-create')!;
     const statusMsg = document.getElementById('mp-status-msg')!;
-
-    tabJoin.addEventListener('click', () => {
-      tabJoin.classList.add('active');
-      tabCreate.classList.remove('active');
-      formJoin.style.display = 'block';
-      formCreate.style.display = 'none';
-      statusMsg.innerText = '';
-    });
-
-    tabCreate.addEventListener('click', () => {
-      tabCreate.classList.add('active');
-      tabJoin.classList.remove('active');
-      formCreate.style.display = 'block';
-      formJoin.style.display = 'none';
-      statusMsg.innerText = '';
-    });
 
     document.getElementById('btn-lobby-close')!.addEventListener('click', () => {
       if (this.socket) {
@@ -437,63 +391,24 @@ export class MenuScene extends Phaser.Scene {
       overlay.remove();
     });
 
-    // Submit Create
-    document.getElementById('btn-submit-create')!.addEventListener('click', () => {
-      const name = (document.getElementById('create-player-name') as HTMLInputElement).value.trim();
-      const roomName = (document.getElementById('create-room-name') as HTMLInputElement).value.trim();
-      const password = (document.getElementById('create-room-pass') as HTMLInputElement).value;
-      const withBots = (document.getElementById('create-room-bots') as HTMLInputElement).checked;
-      const difficulty = (document.getElementById('create-room-difficulty') as HTMLSelectElement).value;
+    document.getElementById('btn-submit-enter')!.addEventListener('click', () => {
+      const name = (document.getElementById('mp-player-name') as HTMLInputElement).value.trim();
+      const withBots = (document.getElementById('mp-include-bots') as HTMLInputElement).checked;
+      const difficulty = (document.getElementById('mp-bots-difficulty') as HTMLSelectElement).value;
 
-      if (!name || !roomName) {
-        statusMsg.innerText = 'Nombre y Sala son obligatorios.';
-        return;
-      }
-      statusMsg.innerText = 'Creando sala...';
-      const socket = io(this.getServerUrl());
-      
-      socket.on('connect', () => {
-        socket.emit('create_room', { roomName, password, withBots, difficulty }, (res: any) => {
-          if (res.success) {
-            socket.emit('join_room', { name, roomName, password }, (joinRes: any) => {
-              if (joinRes.success) {
-                this.socket = socket;
-                this.showWaitingRoomUI(joinRes, roomName);
-              } else {
-                statusMsg.innerText = joinRes.message;
-                socket.disconnect();
-              }
-            });
-          } else {
-            statusMsg.innerText = res.message;
-            socket.disconnect();
-          }
-        });
-      });
-
-      socket.on('connect_error', () => {
-        statusMsg.innerText = 'Error al conectar al servidor.';
-      });
-    });
-
-    // Submit Join
-    document.getElementById('btn-submit-join')!.addEventListener('click', () => {
-      const name = (document.getElementById('join-player-name') as HTMLInputElement).value.trim();
-      const roomName = (document.getElementById('join-room-name') as HTMLInputElement).value.trim();
-      const password = (document.getElementById('join-room-pass') as HTMLInputElement).value;
-
-      if (!name || !roomName) {
-        statusMsg.innerText = 'Nombre y Sala son obligatorios.';
+      if (!name) {
+        statusMsg.innerText = 'El nombre es obligatorio.';
         return;
       }
 
-      statusMsg.innerText = 'Conectando a sala...';
+      statusMsg.innerText = 'Conectando a la sala...';
       const socket = io(this.getServerUrl());
+
       socket.on('connect', () => {
-        socket.emit('join_room', { name, roomName, password }, (res: any) => {
+        socket.emit('join_room', { name, withBots, difficulty }, (res: any) => {
           if (res.success) {
             this.socket = socket;
-            this.showWaitingRoomUI(res, roomName);
+            this.showWaitingRoomUI(res, 'Multijugador');
           } else {
             statusMsg.innerText = res.message;
             socket.disconnect();
@@ -595,7 +510,7 @@ export class MenuScene extends Phaser.Scene {
     });
   }
 
-  private getServerUrl(): string {
+  private getServerUrl(): string | undefined {
     const hostname = window.location.hostname;
     const isLocal = hostname === 'localhost' || 
                     hostname === '127.0.0.1' || 
@@ -605,7 +520,7 @@ export class MenuScene extends Phaser.Scene {
     if (isLocal) {
       return `http://${hostname}:3000`;
     }
-    return localStorage.getItem('prod_server_url') || `https://${hostname}`;
+    return localStorage.getItem('prod_server_url') || undefined;
   }
 }
 export default MenuScene;

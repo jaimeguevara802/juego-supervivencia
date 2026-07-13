@@ -1,6 +1,11 @@
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 const server = http.createServer(app);
@@ -11,71 +16,50 @@ const io = new Server(server, {
   }
 });
 
+// Serve static files from Vite build folder "dist"
+app.use(express.static(path.join(__dirname, 'dist')));
+app.use((req, res) => {
+  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+});
+
 // Rooms state storage: roomId -> room object
 const rooms = new Map();
+rooms.set('room_mvp', {
+  id: 'room_mvp',
+  name: 'Sala de Supervivientes',
+  password: '',
+  withBots: true,
+  difficulty: 'normal',
+  hostId: null,
+  state: 'waiting', // waiting | playing
+  players: [],
+  bots: [],
+  items: []
+});
 
 io.on('connection', (socket) => {
   let currentRoomId = null;
   let playerName = '';
 
-  // 1. Create a room
-  socket.on('create_room', (data, callback) => {
-    const { roomName, password, withBots, difficulty } = data;
-    
-    // Check if room name already exists
-    for (const [id, room] of rooms.entries()) {
-      if (room.name === roomName) {
-        callback({ success: false, message: 'La sala ya existe.' });
-        return;
-      }
-    }
-
-    const roomId = 'room_' + Math.random().toString(36).substring(2, 9);
-    rooms.set(roomId, {
-      id: roomId,
-      name: roomName,
-      password: password,
-      withBots: !!withBots,
-      difficulty: difficulty || 'normal',
-      hostId: socket.id,
-      state: 'waiting', // waiting | playing
-      players: [],      // array of { id, name, x, y, hp, shield, activeSlot, currentItemType, weaponStats, flipX, readyToRestart }
-      bots: [],
-      items: []
-    });
-
-    callback({ success: true, roomId });
-  });
-
-  // 2. Join a room
+  // 1. Join MVP Room
   socket.on('join_room', (data, callback) => {
-    const { name, roomName, password } = data;
+    const { name, difficulty, withBots } = data;
     
-    let targetRoom = null;
-    for (const room of rooms.values()) {
-      if (room.name === roomName) {
-        targetRoom = room;
-        break;
-      }
-    }
-
-    if (!targetRoom) {
-      callback({ success: false, message: 'La sala no existe.' });
+    const room = rooms.get('room_mvp');
+    
+    if (room.state === 'playing') {
+      callback({ success: false, message: 'La partida ya comenzó. Espera a que termine.' });
       return;
     }
 
-    if (targetRoom.password && targetRoom.password !== password) {
-      callback({ success: false, message: 'Contraseña incorrecta.' });
-      return;
+    // Set host if room is empty
+    if (room.players.length === 0) {
+      room.hostId = socket.id;
+      room.difficulty = difficulty || 'normal';
+      room.withBots = withBots !== undefined ? !!withBots : true;
     }
 
-    if (targetRoom.state === 'playing') {
-      callback({ success: false, message: 'La partida ya comenzó.' });
-      return;
-    }
-
-    // Add player to the room
-    currentRoomId = targetRoom.id;
+    currentRoomId = 'room_mvp';
     playerName = name;
     
     socket.join(currentRoomId);
@@ -97,7 +81,7 @@ io.on('connection', (socket) => {
       isAlive: true
     };
 
-    targetRoom.players.push(newPlayer);
+    room.players.push(newPlayer);
 
     // Notify other players in the room
     socket.to(currentRoomId).emit('player_joined', newPlayer);
@@ -105,10 +89,10 @@ io.on('connection', (socket) => {
     callback({ 
       success: true, 
       roomId: currentRoomId, 
-      players: targetRoom.players,
-      hostId: targetRoom.hostId,
-      withBots: targetRoom.withBots,
-      difficulty: targetRoom.difficulty
+      players: room.players,
+      hostId: room.hostId,
+      withBots: room.withBots,
+      difficulty: room.difficulty
     });
   });
 
@@ -336,9 +320,12 @@ io.on('connection', (socket) => {
         
         // Notify others
         socket.to(currentRoomId).emit('player_left', socket.id);
-
         if (room.players.length === 0) {
-          rooms.delete(currentRoomId);
+          room.hostId = null;
+          room.state = 'waiting';
+          room.players = [];
+          room.bots = [];
+          room.items = [];
         } else if (room.hostId === socket.id) {
           // Elect new host
           room.hostId = room.players[0].id;
