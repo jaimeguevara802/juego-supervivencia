@@ -520,7 +520,7 @@ export class MenuScene extends Phaser.Scene {
     if (isLocal) {
       return `http://${hostname}:3000`;
     }
-    return localStorage.getItem('prod_server_url') || undefined;
+    return localStorage.getItem('prod_server_url') || 'https://juego-supervivencia-server.onrender.com';
   }
 }
 export default MenuScene;
