@@ -449,10 +449,8 @@ export class MenuScene extends Phaser.Scene {
         statusMsg.innerText = 'Nombre y Sala son obligatorios.';
         return;
       }
-
       statusMsg.innerText = 'Creando sala...';
-      
-      const socket = io('http://localhost:3000');
+      const socket = io(this.getServerUrl());
       
       socket.on('connect', () => {
         socket.emit('create_room', { roomName, password, withBots, difficulty }, (res: any) => {
@@ -490,9 +488,7 @@ export class MenuScene extends Phaser.Scene {
       }
 
       statusMsg.innerText = 'Conectando a sala...';
-      
-      const socket = io('http://localhost:3000');
-      
+      const socket = io(this.getServerUrl());
       socket.on('connect', () => {
         socket.emit('join_room', { name, roomName, password }, (res: any) => {
           if (res.success) {
@@ -597,6 +593,19 @@ export class MenuScene extends Phaser.Scene {
         });
       });
     });
+  }
+
+  private getServerUrl(): string {
+    const hostname = window.location.hostname;
+    const isLocal = hostname === 'localhost' || 
+                    hostname === '127.0.0.1' || 
+                    hostname.startsWith('192.168.') || 
+                    hostname.startsWith('10.') || 
+                    hostname.startsWith('172.');
+    if (isLocal) {
+      return `http://${hostname}:3000`;
+    }
+    return localStorage.getItem('prod_server_url') || `https://${hostname}`;
   }
 }
 export default MenuScene;
