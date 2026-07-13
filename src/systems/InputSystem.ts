@@ -4,11 +4,14 @@ export class InputSystem {
   private scene: Phaser.Scene;
   public keys: Record<string, Phaser.Input.Keyboard.Key | undefined> = {};
   
+
   // Virtual joystick properties
   private joystickBase: Phaser.GameObjects.Arc | null = null;
   private joystickThumb: Phaser.GameObjects.Arc | null = null;
   private joystickPointer: Phaser.Input.Pointer | null = null;
   private joystickActive: boolean = false;
+  private joystickX: number = 100;
+  private joystickY: number = 500;
   
   // Joystick movement vector
   public moveVector = new Phaser.Math.Vector2(0, 0);
@@ -41,28 +44,30 @@ export class InputSystem {
     }
   }
 
-  private setupMobileControls(): void {
-    const isTouch = this.scene.sys.game.device.input.touch || (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
-    const isSmallScreen = window.innerWidth < 800;
 
-    if (isTouch || isSmallScreen) {
-      const x = 100;
-      const y = this.scene.cameras.main.height - 100;
+  private setupMobileControls(): void {
+    const ua = navigator.userAgent.toLowerCase();
+    const isMobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(ua);
+    const isTouch = this.scene.sys.game.device.input.touch || (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
+    const isSmallScreen = window.innerWidth < 1024;
+
+    if (isMobileUA || isTouch || isSmallScreen) {
+      this.joystickX = 100;
+      this.joystickY = this.scene.cameras.main.height - 100;
 
       // Joystick Base ring
-      this.joystickBase = this.scene.add.circle(x, y, 60, 0x555555, 0.4);
+      this.joystickBase = this.scene.add.circle(this.joystickX, this.joystickY, 60, 0x555555, 0.4);
       this.joystickBase.setStrokeStyle(3, 0x888888);
       this.joystickBase.setScrollFactor(0);
       this.joystickBase.setDepth(10002);
 
       // Joystick thumb handle
-      this.joystickThumb = this.scene.add.circle(x, y, 25, 0xcccccc, 0.7);
+      this.joystickThumb = this.scene.add.circle(this.joystickX, this.joystickY, 25, 0xcccccc, 0.7);
       this.joystickThumb.setScrollFactor(0);
       this.joystickThumb.setDepth(10003);
 
       this.scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-        // Check if pointer is down within the joystick area
-        const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, x, y);
+        const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, this.joystickX, this.joystickY);
         if (dist <= 60) {
           this.joystickActive = true;
           this.joystickPointer = pointer;
@@ -71,12 +76,12 @@ export class InputSystem {
 
       this.scene.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
         if (this.joystickActive && this.joystickPointer === pointer) {
-          const angle = Phaser.Math.Angle.Between(x, y, pointer.x, pointer.y);
-          const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, x, y);
+          const angle = Phaser.Math.Angle.Between(this.joystickX, this.joystickY, pointer.x, pointer.y);
+          const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, this.joystickX, this.joystickY);
           const clampedDist = Math.min(dist, 60);
 
-          const thumbX = x + Math.cos(angle) * clampedDist;
-          const thumbY = y + Math.sin(angle) * clampedDist;
+          const thumbX = this.joystickX + Math.cos(angle) * clampedDist;
+          const thumbY = this.joystickY + Math.sin(angle) * clampedDist;
           this.joystickThumb?.setPosition(thumbX, thumbY);
 
           // Calculate normalized move vector
@@ -88,14 +93,12 @@ export class InputSystem {
         if (this.joystickActive && this.joystickPointer === pointer) {
           this.joystickActive = false;
           this.joystickPointer = null;
-          this.joystickThumb?.setPosition(x, y);
+          this.joystickThumb?.setPosition(this.joystickX, this.joystickY);
           this.moveVector.set(0, 0);
         }
       });
     }
   }
-
-  // Get current direction vector based on inputs
   public getMovementVector(): Phaser.Math.Vector2 {
     const vector = new Phaser.Math.Vector2(0, 0);
 
@@ -144,15 +147,15 @@ export class InputSystem {
   }
 
   // Resize callback to keep joystick positioned correctly
+
   public handleResize(height: number): void {
     if (this.joystickBase && this.joystickThumb) {
-      const x = 100;
-      const y = height - 100;
-      this.joystickBase.setPosition(x, y);
-      this.joystickThumb.setPosition(x, y);
+      this.joystickX = 100;
+      this.joystickY = height - 100;
+      this.joystickBase.setPosition(this.joystickX, this.joystickY);
+      this.joystickThumb.setPosition(this.joystickX, this.joystickY);
     }
   }
-
   public destroy(): void {
     if (this.joystickBase) this.joystickBase.destroy();
     if (this.joystickThumb) this.joystickThumb.destroy();
