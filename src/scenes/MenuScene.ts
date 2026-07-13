@@ -351,30 +351,9 @@ export class MenuScene extends Phaser.Scene {
     overlay.innerHTML = `
       <div class="mp-card" id="mp-lobby-card">
         <h3 class="mp-title">MODO MULTIJUGADOR</h3>
-        
-        <div id="form-multiplayer">
-          <div class="mp-form-group">
-            <label>TU NOMBRE</label>
-            <input type="text" class="mp-input" id="mp-player-name" placeholder="Ej: Pedro" value="Pedro">
-          </div>
-          
-          <div class="mp-checkbox-container" style="margin-top: 15px;">
-            <input type="checkbox" class="mp-checkbox" id="mp-include-bots" checked>
-            <span>Incluir Bots en la partida</span>
-          </div>
-          
-          <div class="mp-form-group" style="margin-top:10px;">
-            <label>DIFICULTAD BOTS</label>
-            <select class="mp-input" id="mp-bots-difficulty" style="background:#333; color:#fff; border:1px solid #555; height:34px; padding:0 8px; border-radius:6px; font-family:inherit; width: 100%;">
-              <option value="easy">Fácil (Bots 80 HP)</option>
-              <option value="normal" selected>Normal</option>
-              <option value="hard">Difícil (+10% Velocidad, Juggernauts)</option>
-            </select>
-          </div>
-          
-          <button class="mp-btn" id="btn-submit-enter" style="margin-top: 20px;">ENTRAR A LA SALA</button>
+        <div id="lobby-loading" style="font-size: 13px; text-align: center; margin: 30px 0; color: #ffeb3b;">
+          Conectando al servidor...
         </div>
-
         <div class="mp-status-msg" id="mp-status-msg"></div>
         <button class="mp-btn mp-btn-cancel" id="btn-lobby-close">VOLVER</button>
       </div>
@@ -382,43 +361,140 @@ export class MenuScene extends Phaser.Scene {
     document.body.appendChild(overlay);
 
     const statusMsg = document.getElementById('mp-status-msg')!;
+    
+    // Connect immediately to check room status
+    const socket = io(this.getServerUrl());
 
     document.getElementById('btn-lobby-close')!.addEventListener('click', () => {
-      if (this.socket) {
-        this.socket.disconnect();
-        this.socket = null;
-      }
+      socket.disconnect();
+      this.socket = null;
       overlay.remove();
     });
 
-    document.getElementById('btn-submit-enter')!.addEventListener('click', () => {
-      const name = (document.getElementById('mp-player-name') as HTMLInputElement).value.trim();
-      const withBots = (document.getElementById('mp-include-bots') as HTMLInputElement).checked;
-      const difficulty = (document.getElementById('mp-bots-difficulty') as HTMLSelectElement).value;
+    socket.on('room_status', (status: any) => {
+      const card = document.getElementById('mp-lobby-card');
+      if (!card) return;
 
-      if (!name) {
-        statusMsg.innerText = 'El nombre es obligatorio.';
-        return;
+      const currentStatusText = statusMsg ? statusMsg.innerText : '';
+
+      let formHtml = '';
+      if (status.state === 'playing') {
+        formHtml = `
+          <div style="font-size:13px; text-align:center; color:#e53935; margin:20px 0; font-weight:bold;">
+            PARTIDA EN CURSO<br>
+            <span style="font-size:11px; font-weight:normal; color:#aaa;">Por favor, espera a que la ronda actual termine para poder unirte.</span>
+          </div>
+          <button class="mp-btn" id="btn-submit-enter" disabled style="background:#555; cursor:not-allowed; margin-top:20px;">PARTIDA EN CURSO</button>
+        `;
+      } else if (!status.hasHost) {
+        formHtml = `
+          <div id="form-multiplayer">
+            <div class="mp-form-group">
+              <label>TU NOMBRE (CREAR SALA)</label>
+              <input type="text" class="mp-input" id="mp-player-name" placeholder="Ej: Pedro" value="Pedro">
+            </div>
+            
+            <div class="mp-checkbox-container" style="margin-top: 15px;">
+              <input type="checkbox" class="mp-checkbox" id="mp-include-bots" checked>
+              <span>Incluir Bots en la partida</span>
+            </div>
+            
+            <div class="mp-form-group" style="margin-top:10px;">
+              <label>DIFICULTAD BOTS</label>
+              <select class="mp-input" id="mp-bots-difficulty" style="background:#333; color:#fff; border:1px solid #555; height:34px; padding:0 8px; border-radius:6px; font-family:inherit; width: 100%;">
+                <option value="easy">Fácil (Bots 80 HP)</option>
+                <option value="normal" selected>Normal</option>
+                <option value="hard">Difícil (+10% Velocidad, Juggernauts)</option>
+              </select>
+            </div>
+            
+            <button class="mp-btn" id="btn-submit-enter" style="margin-top: 20px;">CREAR SALA Y ENTRAR</button>
+          </div>
+        `;
+      } else {
+        const difficultyText = status.difficulty === 'easy' ? 'Fácil' : (status.difficulty === 'hard' ? 'Difícil' : 'Normal');
+        formHtml = `
+          <div id="form-multiplayer">
+            <div style="background:#2e7d32; padding:8px; border-radius:6px; font-size:11px; color:#fff; margin-bottom:15px; text-align:center; font-weight:bold;">
+              SALA ABIERTA - JUGADORES ESPERANDO
+            </div>
+            <div class="mp-form-group">
+              <label>TU NOMBRE (UNIRSE A SALA)</label>
+              <input type="text" class="mp-input" id="mp-player-name" placeholder="Ej: Pedro" value="Pedro">
+            </div>
+            
+            <div style="font-size:12px; color:#aaa; margin-top:15px; text-align:left;">
+              <div>Bots: <b>${status.withBots ? 'Habilitados' : 'Deshabilitados'}</b></div>
+              <div style="margin-top:4px;">Dificultad: <b>${difficultyText}</b></div>
+            </div>
+            
+            <button class="mp-btn" id="btn-submit-enter" style="margin-top: 20px; background:#4caf50;">UNIRSE A LA SALA</button>
+          </div>
+        `;
       }
 
-      statusMsg.innerText = 'Conectando a la sala...';
-      const socket = io(this.getServerUrl());
+      card.innerHTML = `
+        <h3 class="mp-title">MODO MULTIJUGADOR</h3>
+        ${formHtml}
+        <div class="mp-status-msg" id="mp-status-msg">${currentStatusText}</div>
+        <button class="mp-btn mp-btn-cancel" id="btn-lobby-close">VOLVER</button>
+      `;
 
-      socket.on('connect', () => {
-        socket.emit('join_room', { name, withBots, difficulty }, (res: any) => {
-          if (res.success) {
-            this.socket = socket;
-            this.showWaitingRoomUI(res, 'Multijugador');
-          } else {
-            statusMsg.innerText = res.message;
-            socket.disconnect();
+      // Re-bind back button
+      document.getElementById('btn-lobby-close')!.addEventListener('click', () => {
+        socket.disconnect();
+        this.socket = null;
+        overlay.remove();
+      });
+
+      // Re-bind submit button
+      const submitBtn = document.getElementById('btn-submit-enter') as HTMLButtonElement;
+      if (submitBtn && !submitBtn.disabled) {
+        submitBtn.addEventListener('click', () => {
+          const nameInput = document.getElementById('mp-player-name') as HTMLInputElement;
+          const name = nameInput ? nameInput.value.trim() : 'Pedro';
+          
+          const includeBotsCheckbox = document.getElementById('mp-include-bots') as HTMLInputElement;
+          const withBots = includeBotsCheckbox ? includeBotsCheckbox.checked : status.withBots;
+
+          const difficultySelect = document.getElementById('mp-bots-difficulty') as HTMLSelectElement;
+          const difficulty = difficultySelect ? difficultySelect.value : status.difficulty;
+
+          if (!name) {
+            const errLabel = document.getElementById('mp-status-msg')!;
+            errLabel.innerText = 'El nombre es obligatorio.';
+            return;
           }
-        });
-      });
 
-      socket.on('connect_error', () => {
-        statusMsg.innerText = 'Error al conectar al servidor.';
-      });
+          // Disable button immediately to prevent double connection
+          submitBtn.disabled = true;
+          submitBtn.innerText = 'Entrando...';
+          submitBtn.style.background = '#555';
+          submitBtn.style.cursor = 'not-allowed';
+
+          const errLabel = document.getElementById('mp-status-msg')!;
+          errLabel.innerText = 'Conectando a la sala...';
+
+          socket.emit('join_room', { name, withBots, difficulty }, (res: any) => {
+            if (res.success) {
+              this.socket = socket;
+              this.showWaitingRoomUI(res, 'Multijugador');
+            } else {
+              errLabel.innerText = res.message;
+              // Re-enable button on error
+              submitBtn.disabled = false;
+              submitBtn.innerText = status.hasHost ? 'UNIRSE A LA SALA' : 'CREAR SALA Y ENTRAR';
+              submitBtn.style.background = status.hasHost ? '#4caf50' : '#1976d2';
+              submitBtn.style.cursor = 'pointer';
+            }
+          });
+        });
+      }
+    });
+
+    socket.on('connect_error', () => {
+      const errLabel = document.getElementById('mp-status-msg');
+      if (errLabel) errLabel.innerText = 'Error al conectar al servidor.';
     });
   }
 

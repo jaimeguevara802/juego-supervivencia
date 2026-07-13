@@ -45,6 +45,13 @@ export class InputSystem {
   }
 
 
+  private getUnzoomedPointer(pointer: Phaser.Input.Pointer): Phaser.Math.Vector2 {
+    const cam = this.scene.cameras.main;
+    const rx = (pointer.x - cam.width / 2) / cam.zoom + cam.width / 2;
+    const ry = (pointer.y - cam.height / 2) / cam.zoom + cam.height / 2;
+    return new Phaser.Math.Vector2(rx, ry);
+  }
+
   private setupMobileControls(): void {
     const ua = navigator.userAgent.toLowerCase();
     const isMobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(ua);
@@ -67,7 +74,8 @@ export class InputSystem {
       this.joystickThumb.setDepth(10003);
 
       this.scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-        const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, this.joystickX, this.joystickY);
+        const unzoomed = this.getUnzoomedPointer(pointer);
+        const dist = Phaser.Math.Distance.Between(unzoomed.x, unzoomed.y, this.joystickX, this.joystickY);
         if (dist <= 60) {
           this.joystickActive = true;
           this.joystickPointer = pointer;
@@ -76,8 +84,9 @@ export class InputSystem {
 
       this.scene.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
         if (this.joystickActive && this.joystickPointer === pointer) {
-          const angle = Phaser.Math.Angle.Between(this.joystickX, this.joystickY, pointer.x, pointer.y);
-          const dist = Phaser.Math.Distance.Between(pointer.x, pointer.y, this.joystickX, this.joystickY);
+          const unzoomed = this.getUnzoomedPointer(pointer);
+          const angle = Phaser.Math.Angle.Between(this.joystickX, this.joystickY, unzoomed.x, unzoomed.y);
+          const dist = Phaser.Math.Distance.Between(unzoomed.x, unzoomed.y, this.joystickX, this.joystickY);
           const clampedDist = Math.min(dist, 60);
 
           const thumbX = this.joystickX + Math.cos(angle) * clampedDist;

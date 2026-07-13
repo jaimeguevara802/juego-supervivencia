@@ -41,14 +41,42 @@ io.on('connection', (socket) => {
   let currentRoomId = null;
   let playerName = '';
 
+  const broadcastRoomStatus = () => {
+    const r = rooms.get('room_mvp');
+    if (r) {
+      io.emit('room_status', {
+        hasHost: r.hostId !== null,
+        playersCount: r.players.length,
+        state: r.state,
+        difficulty: r.difficulty,
+        withBots: r.withBots
+      });
+    }
+  };
+
+  // Emit current room status to connecting socket
+  const initialRoom = rooms.get('room_mvp');
+  socket.emit('room_status', {
+    hasHost: initialRoom.hostId !== null,
+    playersCount: initialRoom.players.length,
+    state: initialRoom.state,
+    difficulty: initialRoom.difficulty,
+    withBots: initialRoom.withBots
+  });
+
   // 1. Join MVP Room
   socket.on('join_room', (data, callback) => {
     const { name, difficulty, withBots } = data;
-    
     const room = rooms.get('room_mvp');
     
     if (room.state === 'playing') {
       callback({ success: false, message: 'La partida ya comenzó. Espera a que termine.' });
+      return;
+    }
+
+    // Check for duplicate names (case-insensitive)
+    if (room.players.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+      callback({ success: false, message: 'El nombre ya está en uso en esta sala.' });
       return;
     }
 
@@ -86,6 +114,9 @@ io.on('connection', (socket) => {
     // Notify other players in the room
     socket.to(currentRoomId).emit('player_joined', newPlayer);
 
+    // Broadcast room status update
+    broadcastRoomStatus();
+
     callback({ 
       success: true, 
       roomId: currentRoomId, 
@@ -108,6 +139,8 @@ io.on('connection', (socket) => {
       p.shieldCharges = 2;
       p.readyToRestart = false;
     });
+    room.items = []; // Reset room items
+    broadcastRoomStatus();
     room.bots = [];
 
     // Calculate circular starting positions for all players and possible bots
@@ -175,17 +208,33 @@ io.on('connection', (socket) => {
 
   // 6. Host broadcasts item spawned
   socket.on('item_spawned', (item) => {
+    const room = rooms.get(currentRoomId);
+    if (room) {
+      if (!room.items.some(i => i.itemId === item.itemId)) {
+        room.items.push(item);
+      }
+    }
     socket.to(currentRoomId).emit('item_spawned', item);
   });
 
   // 7. Item pickup synchronization
   socket.on('pickup_item', (itemId, callback) => {
     const room = rooms.get(currentRoomId);
-    if (!room) return;
-
-    // Send cleanup event to room
+    if (room) {
+      room.items = room.items.filter(i => i.itemId !== itemId);
+    }
     io.to(currentRoomId).emit('item_removed', itemId);
     if (callback) callback();
+  });
+
+  // 7.5 Get all current items
+  socket.on('get_items', (callback) => {
+    const room = rooms.get(currentRoomId);
+    if (room && callback) {
+      callback(room.items);
+    } else if (callback) {
+      callback([]);
+    }
   });
 
   // 8. Sync player attacks
@@ -274,6 +323,7 @@ io.on('connection', (socket) => {
         player.shieldCharges = 2;
       });
       room.bots = [];
+      room.items = [];
 
       const botCount = room.withBots ? 9 : 0;
       const totalCount = room.players.length + botCount;
@@ -331,6 +381,7 @@ io.on('connection', (socket) => {
           room.hostId = room.players[0].id;
           io.to(currentRoomId).emit('host_changed', room.hostId);
         }
+        broadcastRoomStatus();
       }
     }
   });

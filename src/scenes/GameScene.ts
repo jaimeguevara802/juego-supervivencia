@@ -129,6 +129,23 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
+    // Catch up on items already tracked on the server for late-loading clients
+    if (this.isMultiplayer && this.socket.id !== this.hostId) {
+      this.socket.emit('get_items', (items: any[]) => {
+        items.forEach((itemData: any) => {
+          let exists = false;
+          this.groundItems.getChildren().forEach((itemObj: any) => {
+            if (itemObj.itemId === itemData.itemId) exists = true;
+          });
+          if (!exists) {
+            const item = new Item(this, itemData.x, itemData.y, itemData.itemType);
+            item.itemId = itemData.itemId;
+            this.groundItems.add(item);
+          }
+        });
+      });
+    }
+
     // 5. Spawn characters
     if (!this.isMultiplayer) {
       const totalCount = 1 + BOTS_CONFIG.length;
