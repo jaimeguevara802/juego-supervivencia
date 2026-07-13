@@ -477,6 +477,7 @@ export class MenuScene extends Phaser.Scene {
 
           socket.emit('join_room', { name, withBots, difficulty }, (res: any) => {
             if (res.success) {
+              socket.off('room_status');
               this.socket = socket;
               this.showWaitingRoomUI(res, 'Multijugador');
             } else {
@@ -570,6 +571,12 @@ export class MenuScene extends Phaser.Scene {
       // Clean up overlay DOM element
       document.getElementById('mp-lobby-overlay')?.remove();
       
+      // Stop listening to lobby events
+      socket.off('player_joined');
+      socket.off('player_left');
+      socket.off('host_changed');
+      socket.off('game_started');
+
       // Stop and clean active menu scene
       this.cameras.main.fadeOut(500, 0, 0, 0);
       this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
